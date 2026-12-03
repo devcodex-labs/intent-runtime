@@ -16,6 +16,18 @@ interface Location { node: SchemaNode; path: string; resource: string; base: str
 interface ReadFootprint {values: Set<string> | null; presence: Set<string> | null}
 interface Atom { schema: SchemaNode; reads: Set<string> | null; presence: Set<string> | null; affected: Set<string> | null; required?: string; local?: boolean; presenceEffect?: boolean }
 export interface FieldPlan { rule: SchemaNode; reads: Set<string>; valueReads: Set<string>; presenceReads: Set<string>; required: boolean; certainRule(knownValues: Set<string>, knownPresence: Set<string>): SchemaNode }
+type CoordinateVerdict = 'allowed' | 'forbidden' | 'unknown';
+type CoordinateKind = 'object' | 'array' | 'leaf';
+
+function intersect(left: CoordinateVerdict, right: CoordinateVerdict): CoordinateVerdict {
+  if (left === 'forbidden' || right === 'forbidden') return 'forbidden';
+  return left === 'unknown' || right === 'unknown' ? 'unknown' : 'allowed';
+}
+
+function alternative(verdicts: CoordinateVerdict[]): CoordinateVerdict {
+  if (verdicts.includes('allowed')) return 'allowed';
+  return verdicts.includes('unknown') ? 'unknown' : 'forbidden';
+}
 
 export class Definition {
   readonly declaration: JsonObject;
@@ -176,10 +188,14 @@ export class Definition {
     split(this.normalized); this.atoms = atoms;
   }
   get fields(): string[] { return Object.keys(this.declaration.properties as JsonObject); }
+  private dereference(raw: SchemaNode): SchemaNode {
+    let node = raw;
+    while (typeof node !== 'boolean' && node.$ref) node = resolve(this.normalized, node.$ref.slice('#/definitions/__intent_source'.length)).value as SchemaNode;
+    return node;
+  }
   hasPath(parts: string[]): boolean {
     const visit = (raw: SchemaNode, remaining: string[]): boolean => {
-      let node = raw;
-      while (typeof node !== 'boolean' && node.$ref) node = resolve(this.normalized, node.$ref.slice('#/definitions/__intent_source'.length)).value as SchemaNode;
+      const node = this.dereference(raw);
       if (!remaining.length) return true;
       if (typeof node === 'boolean') return node;
       const [key, ...tail] = remaining;
@@ -198,6 +214,93 @@ export class Definition {
     };
     return visit(this.normalized, parts);
   }
+
+  /** Classify a coordinate's shape without inventing an instance or a field value. */
+  coordinate(parts: string[], maxDepth: number): CoordinateVerdict {
+    const memo = new WeakMap<object, Map<string, CoordinateVerdict>>();
+    const indexes = parts.map(key => /^(0|[1-9][0-9]*)$/.test(key) && Number(key) < 0xffffffff ? Number(key) : undefined);
+    const allowsKind = (node: Record<string, any>, kind: CoordinateKind) => kind === 'leaf' || node.type === undefined ||
+      (Array.isArray(node.type) ? node.type : [node.type]).includes(kind);
+
+    // A guard is only decided when the coordinate itself proves it. In
+    // particular, constraints on sibling values are still undetermined.
+    const guard = (raw: SchemaNode, key: string | undefined, kind: CoordinateKind): boolean | undefined => {
+      const node = this.dereference(raw);
+      if (typeof node === 'boolean') return node;
+      if (!allowsKind(node, kind)) return false;
+      const proven = Object.keys(node).every(name => annotations.has(name) ||
+        name === 'type' && kind !== 'leaf' ||
+        name === 'required' && (kind === 'array' || node.required.every((name: string) => name === key)));
+      return proven ? true : undefined;
+    };
+
+    const visit = (raw: SchemaNode, index: number, kind: CoordinateKind, depth: number): CoordinateVerdict => {
+      if (depth > maxDepth) return 'unknown';
+      const node = this.dereference(raw);
+      if (typeof node === 'boolean') return node ? 'allowed' : 'forbidden';
+      if (!allowsKind(node, kind)) return 'forbidden';
+      const key = parts[index], state = `${index}:${kind}`;
+      const states = memo.get(node) ?? new Map<string, CoordinateVerdict>();
+      memo.set(node, states);
+      const cached = states.get(state);
+      if (cached !== undefined) return cached;
+
+      const next = (rule: SchemaNode): CoordinateVerdict => {
+        if (index + 1 === parts.length) return visit(rule, index + 1, 'leaf', depth + 1);
+        const objectPath = visit(rule, index + 1, 'object', depth + 1);
+        return indexes[index + 1] === undefined ? objectPath
+          : alternative([objectPath, visit(rule, index + 1, 'array', depth + 1)]);
+      };
+      const childShape = (): CoordinateVerdict => {
+        if (kind === 'leaf') return 'allowed';
+        if (kind === 'array') {
+          const item = indexes[index]!;
+          if (node.maxItems !== undefined && item >= node.maxItems) return 'forbidden';
+          const rule = Array.isArray(node.items) ? node.items[item] ?? node.additionalItems : node.items;
+          return next(rule ?? true);
+        }
+        const named = Object.hasOwn(node.properties ?? {}, key!);
+        const nameRule = node.propertyNames === undefined ? true : this.dereference(node.propertyNames);
+        if (nameRule === false || node.maxProperties === 0 || node.strictSchema && !named) return 'forbidden';
+        const rules: SchemaNode[] = named ? [node.properties[key!]] : [];
+        for (const [pattern, rule] of Object.entries(node.patternProperties ?? {})) {
+          if (new RegExp(pattern, 'u').test(key!)) rules.push(rule as SchemaNode);
+        }
+        if (!rules.length) rules.push(node.additionalProperties ?? true);
+        return rules.reduce<CoordinateVerdict>((verdict, rule) => verdict === 'forbidden' ? verdict : intersect(verdict, next(rule)),
+          nameRule === true ? 'allowed' : 'unknown');
+      };
+
+      let verdict = childShape();
+      const same = (rule: SchemaNode) => visit(rule, index, kind, depth + 1);
+      for (const rule of node.allOf ?? []) {
+        if (verdict === 'forbidden') break;
+        verdict = intersect(verdict, same(rule));
+      }
+      if (verdict !== 'forbidden' && node.anyOf) verdict = intersect(verdict, alternative(node.anyOf.map(same)));
+      if (verdict !== 'forbidden' && node.oneOf) {
+        const possible = (node.oneOf as SchemaNode[]).map(same).filter(value => value !== 'forbidden');
+        verdict = intersect(verdict, possible.length > 1 ? 'unknown' : possible[0] ?? 'forbidden');
+      }
+      if (verdict !== 'forbidden' && node.not !== undefined) {
+        const negated = guard(node.not, key, kind);
+        verdict = intersect(verdict, negated === true ? 'forbidden' : negated === false ? 'allowed' : 'unknown');
+      }
+      if (verdict !== 'forbidden' && node.if !== undefined) {
+        const condition = guard(node.if, key, kind);
+        if (condition !== undefined) verdict = intersect(verdict, same((condition ? node.then : node.else) ?? true));
+        else {
+          const thenShape = same(node.then ?? true), elseShape = same(node.else ?? true);
+          verdict = intersect(verdict, thenShape === elseShape ? thenShape : 'unknown');
+        }
+      }
+      if (verdict === 'allowed' && (node.dependencies || node.const !== undefined || node.enum)) verdict = 'unknown';
+      states.set(state, verdict);
+      return verdict;
+    };
+    return visit(this.normalized, 0, 'object', 0);
+  }
+
   plan(field: string, directory: readonly string[] = this.fields): FieldPlan {
     const names = [...new Set([...this.fields, ...directory])];
     const selected = new Set(this.atoms.filter(a => a.affected === null || a.affected.has(field)));

@@ -1,6 +1,7 @@
 import type { JsonObject, JsonValue, SourceRef } from '../contracts/public.js';
 import { IntentError, violation } from '../contracts/errors.js';
 import type { CandidateDraft, CheckedField, CheckedIssue, Observation, NodeDraft } from '../model/candidate.js';
+import type { ClarificationIssueDraft } from '../contracts/clarification.js';
 import { cloneJson, decodeJson, equalJson, measure, plain } from '../internal/json.js';
 import { tokens, escapeToken } from '../internal/pointer.js';
 import { sourceValue } from '../internal/source.js';
@@ -36,15 +37,29 @@ export function checkFields(draft: CandidateDraft, materials: Record<string, unk
       });
     }
   }
+  const checkedCoordinates = new Map<Definition, Set<string>>();
   for (const [i, q] of draft.issues.entries()) {
     if (q.code.startsWith('FIELD_') && !q.fieldTarget) violation('/issues/' + i, 'FIELD_OWNERSHIP');
     if (!q.fieldTarget) continue;
     const t = q.fieldTarget, spec = t.container === 'extensions' ? extension : schema;
     const prefix = '/' + escapeToken(t.field);
     if (q.category !== 'data' || !['FIELD_VALUE_INVALID', 'FIELD_CARDINALITY_MISMATCH', 'FIELD_DEPENDENCY_MISSING', 'FIELD_APPLICABILITY_UNKNOWN', 'FIELD_REQUIRED_MISSING', 'FIELD_VALIDATION_UNDETERMINED'].includes(q.code) || !spec?.fields.includes(t.field) || (t.container === 'facts' ? q.ownerKey !== null || draft.nodes.length : !draft.nodes.some(n => n.key === q.ownerKey)) || !(t.path === prefix || t.path.startsWith(prefix + '/'))) violation('/issues/' + i, 'FIELD_OWNERSHIP');
-    try {tokens(t.path);} catch {violation('/issues/' + i, 'STRUCTURE');}
+    let parts: string[];
+    try {parts = tokens(t.path);} catch {return violation('/issues/' + i, 'STRUCTURE');}
     q.sources.forEach((s, j) => sourceValue(s, materials, '/issues/' + i + '/sources/' + j));
     if (!q.sources.some(s => ['input', 'context', 'baseline'].includes(s.root))) violation('/issues/' + i, 'SOURCE_INVALID');
+    // This check is solely about coordinate admissibility. Scope-specific
+    // knowledge, evidence and exact formal aliases still use the checks below.
+    if (clarification && (q as ClarificationIssueDraft).clarification?.target.kind === 'field' && parts.length > 1 &&
+        (t.container === 'extensions' ? outputExtensions : selection.includes(t.field))) {
+      const checked = checkedCoordinates.get(spec) ?? new Set<string>();
+      if (!checked.has(t.path)) {
+        budget.take();
+        if (spec.coordinate(parts, maxDepth) === 'forbidden') violation('/issues/' + i + '/fieldTarget/path', 'SEMANTIC_INVARIANT');
+        checked.add(t.path);
+        checkedCoordinates.set(spec, checked);
+      }
+    }
   }
   const scopes: Array<{owner: NodeDraft | null; container: Observation['container']; spec: Definition | undefined; selected: string[]}> = draft.nodes.flatMap(n => [
     { owner: n, container: 'inputs' as const, spec: schema, selected: selection },

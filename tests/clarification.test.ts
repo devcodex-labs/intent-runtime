@@ -7,6 +7,7 @@ import {BASELINE_SCHEMA, CANDIDATE_SCHEMA, INTENT_RESULT_SCHEMA} from '../src/co
 import {CLARIFICATION_CANDIDATE_SCHEMA, CLARIFICATION_RESULT_SCHEMA} from '../src/contracts/clarification-schema.js';
 import type {BindingRef, BoundIntentIssue, ClarificationDraft, ClarificationIssueDraft, VerifiedBinding} from '../src/contracts/clarification.js';
 import {draft, observation, retain, src} from './helpers.js';
+import type {JsonObject} from '../src/index.js';
 
 type Claim = NonNullable<ClarificationIssueDraft['clarification']>;
 const input = 'Use the terms and details provided in this request';
@@ -369,4 +370,132 @@ test('legacy default negotiation, flags, strict consumers, baseline, SourceRef a
     (payload as ClarificationDraft).changes[0]!.sources = [contextRoot];
     await assert.rejects(intent.parse({...fieldRequest, baseline: result.effective, context: {amount: 13}}), at('/changes/0/sources', 'SOURCE_INVALID'));
   } finally {contract.close(); await intent.dispose();}
+});
+
+const city = {type: 'string'};
+const closedDelivery = {type: 'object', properties: {city}, additionalProperties: false};
+const openDelivery = {type: 'object', properties: {city}};
+const described = {description: 'Collect the delivery details needed for the chosen service.'};
+
+function deliveryCoordinate(rule: JsonObject, path: string, container: 'inputs' | 'facts' | 'extensions' = 'inputs', fieldName = 'delivery') {
+  const ownerKey = container === 'facts' ? null : 'a';
+  const claim = field('missing', fieldName, undefined, {ownerKey, fieldTarget: {container, field: fieldName, path}});
+  const value = {...draft(ownerKey === null ? [] : [ownerKey]), issues: [claim]};
+  const schema = {type: 'object' as const, properties: {[fieldName]: rule}, required: [fieldName]};
+  const config = container === 'extensions' ? {extensionSchema: schema} : {schema};
+  const request = container === 'extensions' ? {input, output: {extensions: true}} : {input, fields: [fieldName]};
+  return {value, claim, config, request};
+}
+
+const invalidCoordinate = at('/issues/0/fieldTarget/path', 'SEMANTIC_INVARIANT');
+
+for (const [name, rule, path, allowed] of [
+  ['formal ghost rejection', closedDelivery, '/delivery/ghost', false],
+  ['descriptive ghost rejection', {...closedDelivery, ...described}, '/delivery/ghost', false],
+  ['descriptive declared city', {...closedDelivery, ...described}, '/delivery/city', true],
+  ['formal still needs an exact diagnostic', closedDelivery, '/delivery/city', false],
+  ['omitted additionalProperties', {...openDelivery, ...described}, '/delivery/extra', true],
+  ['true additionalProperties', {...closedDelivery, ...described, additionalProperties: true}, '/delivery/extra/nested', true],
+  ['schema-valued additionalProperties allows its declared child', {...openDelivery, ...described, additionalProperties: closedDelivery}, '/delivery/extra/city', true],
+  ['schema-valued additionalProperties closes its child', {...openDelivery, ...described, additionalProperties: closedDelivery}, '/delivery/extra/ghost', false],
+  ['matching patternProperties', {...closedDelivery, ...described, patternProperties: {'^slot-': city}}, '/delivery/slot-a', true],
+  ['nonmatching patternProperties', {...closedDelivery, ...described, patternProperties: {'^slot-': city}}, '/delivery/ghost', false],
+  ['both matching patternProperties apply', {...closedDelivery, ...described, patternProperties: {'^slot-': city, '-a$': false}}, '/delivery/slot-a', false],
+  ['a declared false schema forbids its coordinate', {...closedDelivery, ...described, properties: {city: false}}, '/delivery/city', false],
+  ['false propertyNames forbids any property', {...openDelivery, ...described, propertyNames: false}, '/delivery/city', false],
+  ['strictSchema forbids an undeclared property', {...openDelivery, ...described, strictSchema: true}, '/delivery/ghost', false],
+  ['homogeneous array item', {type: 'array', ...described, items: closedDelivery}, '/delivery/0/city', true],
+  ['noncanonical array index', {type: 'array', ...described, items: closedDelivery}, '/delivery/01/city', false],
+  ['out-of-range array index', {type: 'array', ...described, items: closedDelivery}, '/delivery/4294967295/city', false],
+  ['numeric-looking object property', {type: ['array', 'object'], ...described, properties: {'01': city}, additionalProperties: false}, '/delivery/01', true],
+  ['tuple item', {type: 'array', ...described, items: [closedDelivery], additionalItems: false}, '/delivery/0/city', true],
+  ['closed additional tuple item', {type: 'array', ...described, items: [closedDelivery], additionalItems: false}, '/delivery/1', false],
+  ['open additional tuple item', {type: 'array', ...described, items: [closedDelivery], additionalItems: true}, '/delivery/1/extra', true],
+  ['omitted additional tuple rule', {type: 'array', ...described, items: [closedDelivery]}, '/delivery/1/extra', true],
+  ['schema-valued additional tuple item', {type: 'array', ...described, items: [closedDelivery], additionalItems: closedDelivery}, '/delivery/1/city', true],
+  ['schema-valued additional tuple exclusion', {type: 'array', ...described, items: [closedDelivery], additionalItems: closedDelivery}, '/delivery/1/ghost', false],
+  ['maxItems excludes an otherwise valid index', {type: 'array', ...described, items: closedDelivery, maxItems: 1}, '/delivery/1/city', false],
+] satisfies [string, JsonObject, string, boolean][]) test('B1-R01 ' + name, async () => {
+  const {value, config, request} = deliveryCoordinate(rule, path);
+  if (!allowed) {await assert.rejects(run(value, config, request), invalidCoordinate); return;}
+  const result = await run(value, config, request);
+  const bound = formalOnly(result.issues);
+  assert.equal(bound.length, 1);
+  assert.equal(bound[0]!.basis, 'proposed');
+  assert(bound[0]!.target.kind === 'field');
+  assert.equal(bound[0]!.target.location.path, path);
+});
+
+const unresolvedGuard = {properties: {international: {const: true}}, required: ['international']};
+for (const [name, rule, allowed] of [
+  ['local ref allows its declared key', {allOf: [{$ref: '#/definitions/open'}]}, true],
+  ['local ref forbids an undeclared key', {allOf: [{$ref: '#/definitions/closed'}]}, false],
+  ['allOf preserves a closed conjunct', {allOf: [openDelivery, closedDelivery]}, false],
+  ['anyOf with a possible branch', {anyOf: [closedDelivery, openDelivery]}, true],
+  ['anyOf with no possible branch', {anyOf: [closedDelivery, {type: 'array'}]}, false],
+  ['oneOf with a possible branch', {oneOf: [closedDelivery, openDelivery]}, true],
+  ['oneOf with no possible branch', {oneOf: [closedDelivery, {type: 'string'}]}, false],
+  ['a negated declaration gives no positive path', {...closedDelivery, not: {properties: {ghost: city}}}, false],
+  ['a negated presence rule forbids its key', {not: {required: ['ghost']}}, false],
+  ['an unresolved negation does not exclude its key', {not: {properties: {ghost: {const: true}}, required: ['ghost']}}, true],
+  ['unresolved conditional with a possible branch', {if: unresolvedGuard, then: closedDelivery, else: openDelivery}, true],
+  ['unresolved conditional with both branches closed', {if: unresolvedGuard, then: closedDelivery, else: closedDelivery}, false],
+  ['decided conditional takes then only', {if: true, then: closedDelivery, else: openDelivery}, false],
+  ['decided conditional takes else only', {if: false, then: closedDelivery, else: openDelivery}, true],
+] satisfies [string, JsonObject, boolean][]) test('B1-R01 ' + name, async () => {
+  const {value, request} = deliveryCoordinate({type: 'object', ...described, ...rule}, '/delivery/ghost');
+  const schema = {type: 'object' as const, required: ['delivery'], properties: {delivery: {type: 'object' as const, ...described, ...rule}},
+    definitions: {open: {type: 'object' as const, properties: {ghost: {type: 'string' as const}}}, closed: {type: 'object' as const, additionalProperties: false}}};
+  if (!allowed) {await assert.rejects(run(value, {schema}, request), invalidCoordinate); return;}
+  assert.deepEqual(formalOnly((await run(value, {schema}, request)).issues).map(item => item.basis), ['proposed']);
+});
+
+test('B1-R01 escaped field and property tokens preserve the exact coordinate', async () => {
+  const path = '/drop~1off~0data/city~1area~0code';
+  const {value, claim, config, request} = deliveryCoordinate({...closedDelivery, ...described, properties: {'city/area~code': city}}, path, 'inputs', 'drop/off~data');
+  const result = await run(value, config, request);
+  const target = formalOnly(result.issues)[0]!.target;
+  assert(target.kind === 'field');
+  assert.equal(target.location.field, 'drop/off~data');
+  assert.equal(target.location.path, path);
+  claim.fieldTarget!.path = '/drop~1off~0data/city~1area~0ghost';
+  await assert.rejects(run(value, config, request), invalidCoordinate);
+});
+
+for (const container of ['facts', 'extensions'] as const) test('B1-R01 uses the selected ' + container + ' declaration', async () => {
+  const {value, claim, config, request} = deliveryCoordinate({...closedDelivery, ...described}, '/delivery/ghost', container);
+  await assert.rejects(run(value, config, request), invalidCoordinate);
+  claim.fieldTarget!.path = '/delivery/city';
+  const result = await run(value, config, request);
+  const target = formalOnly(result.issues)[0]!.target;
+  assert(target.kind === 'field');
+  assert.equal(target.location.container, container);
+  assert.equal(target.location.intentId, result.effective.intents[0]?.id ?? null);
+  claim.fieldTarget!.path = '/delivery/ghost';
+  await assert.rejects(run(value, config, {input}), at('/issues/0/clarification/target', 'FIELD_OWNERSHIP'));
+});
+
+test('B1-R01 a diagnostic without an explicit field clarification keeps its original behavior', async () => {
+  const {value, claim, config, request} = deliveryCoordinate({...closedDelivery, ...described}, '/delivery/ghost');
+  delete claim.clarification;
+  const internal = await run(value, config, request);
+  assert.equal(internal.issues.find(q => q.path === '/delivery/ghost')?.code, 'FIELD_REQUIRED_MISSING');
+  assert.deepEqual(formalOnly(internal.issues), []);
+  const legacy = {...value, issues: [{...claim, questions: claim.questions.map(({key: _key, ...question}) => question)}]};
+  const intent = new Intent({...config, executor: model(() => legacy)!});
+  try {
+    const result = await intent.parse(request);
+    assert.deepEqual(result.issues, internal.issues.map(({intentId: _id, ...issue}) => ({...issue, intentId: result.effective.intents[0]!.id})));
+  } finally {await intent.dispose();}
+});
+
+test('B1-R01 coordinate work reuses the existing validation budget per distinct path', async () => {
+  const {value, claim, config, request} = deliveryCoordinate({...openDelivery, ...described}, '/delivery/city');
+  const extra = structuredClone(claim);
+  extra.key = 'duplicate';
+  value.issues.push(extra);
+  const bounded = {...config, limits: {maxValidationChecks: 1}};
+  assert.equal(formalOnly((await run(value, bounded, request)).issues).length, 1);
+  extra.fieldTarget!.path = '/delivery/other';
+  await assert.rejects(run(value, bounded, request), {code: 'RESOURCE_LIMIT', stage: 'validation', details: {limit: 'maxValidationChecks', allowed: 1, observed: 2, unit: 'calls'}});
 });
