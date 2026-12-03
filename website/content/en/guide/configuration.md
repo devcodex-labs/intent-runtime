@@ -25,7 +25,7 @@ Default limits and timeoutMs are suitable starting points. They are not mandator
 | Path | Type / required | Default | Purpose and rules |
 |---|---|---|---|
 | language | string / no | en | BCP 47 tag for explanatory text; does not translate code, IDs, or configured action identifiers |
-| executor | ModelExecutor / Native and executor mode | none | Explicit model source; host mode does not call it; no default provider |
+| executor | ModelExecutor / required for Native text recognition and MCP executor mode | none | Explicit model source. Native structured-only settlement can use an instance without an executor. MCP host mode uses the client model for text recognition. |
 | schema | IntentSchema / when selecting business fields | none | schema-dsl@3.0.4 Builder or [supported JSON Schema](/guide/fields) |
 | extensionSchema | IntentSchema / no | none | Additional semantic labels; top-level names must not overlap business fields |
 | semantics | BusinessSemantics / no | none | Domain, terms, actions, examples and counterexamples; not an executable capability list |
@@ -33,7 +33,9 @@ Default limits and timeoutMs are suitable starting points. They are not mandator
 | defaultOutput | IntentOutputOptions / no | all false | Request output overrides individual keys rather than replacing the whole object |
 | limits | Partial&lt;IntentLimits&gt; / no | below | Positive safe-integer capacity/work limits; MCP arguments cannot change them |
 
-Configuration and standard request parameters reject unknown keys; context uses your own internal keys. Optional top-level Native properties set to undefined count as omitted; undefined inside context is not JSON. Invalid configuration usually throws at construction; see [Errors](/api/errors).
+Configuration and standard request parameters reject unknown keys; context uses your own internal keys. Omit `input` for structured-only settlement. Explicitly passing `input: undefined` produces `INPUT_INVALID` at `/input`. Other optional top-level Native properties set to undefined count as omitted. Values inside context must be JSON. Invalid configuration usually throws at construction; see [Errors](/api/errors).
+
+Structured-only settlement currently uses fixed English templates for invalid-value diagnostics, including when `language` is `zh-CN`.
 
 ## semantics
 

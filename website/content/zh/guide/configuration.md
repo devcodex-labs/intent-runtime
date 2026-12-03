@@ -21,7 +21,7 @@
 | 路径 | 类型 / 必填 | 默认 | 用途与规则 |
 |---|---|---|---|
 | language | string / 否 | en | 解释文字的BCP 47语言标签；不翻译代码、编号或配置的动作标识 |
-| executor | ModelExecutor / Native与executor模式需要 | 无 | 显式模型来源；host不调用它，无默认供应商 |
+| executor | ModelExecutor / Native 文本识别及 MCP executor 模式需要 | 无 | 显式模型来源。Native 纯结构化局部结算可使用未配置 executor 的实例。MCP host 模式的文本识别使用客户端模型。 |
 | schema | IntentSchema / 选择业务字段时需要 | 无 | schema-dsl@3.0.4 Builder或[支持的JSON Schema](/zh/guide/fields) |
 | extensionSchema | IntentSchema / 否 | 无 | 意图附加语义标签；顶层名不能与schema业务参数重名 |
 | semantics | BusinessSemantics / 否 | 无 | 领域、术语、动作与正反例；不表示执行能力清单 |
@@ -29,7 +29,9 @@
 | defaultOutput | IntentOutputOptions / 否 | 各项false | 请求output按键覆盖，不替换整个默认对象 |
 | limits | Partial&lt;IntentLimits&gt; / 否 | 见下表 | 容量/工作限制，均为正安全整数，不由MCP参数改变 |
 
-配置与标准请求参数拒绝未知键，Context内部自由命名。Native可选顶层属性为undefined按省略；Context内部undefined不是JSON。无效配置通常在构造时抛错，见[错误参考](/zh/api/errors)。
+配置与标准请求参数拒绝未知键，Context内部自由命名。纯结构化局部结算应省略 `input`。显式传入 `input: undefined` 会在 `/input` 返回 `INPUT_INVALID`。Native 其他可选顶层属性为 undefined 时视为省略。Context 内部值须为 JSON。无效配置通常在构造时抛错，见[错误参考](/zh/api/errors)。
+
+纯结构化局部结算的无效值诊断目前使用固定英文模板，`language: 'zh-CN'` 时也是如此。
 
 ## semantics
 

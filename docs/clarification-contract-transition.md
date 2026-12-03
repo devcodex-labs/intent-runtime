@@ -27,6 +27,6 @@ B3 exposes the current contract through Intent.parse, the standalone and embedde
 
 ## Release handoff
 
-A 3.0.0 npm release fits the breaking request, result and candidate cutover. This branch ships no version metadata changes. Before release, verify package and lock versions, corresponding release notes, npm availability, and a successful fixed-SHA CI run on main. The publish workflow listens to v* tags, and its version guard currently accepts only stable V2. The release stage must update the guard and its tests, then verify the npm-release and github-pages environment tag policies before creating a release tag. That review does not change the supported MCP transport dates.
+Version 3.0.0 carries the breaking request, result and candidate cutover. The release guard accepts stable V3 tags. Before pushing v3.0.0, verify package and lock versions, the authored release notes, npm availability, environment tag policies, and successful CI for the exact release commit on main. See [Releasing Intent Runtime](../RELEASING.md).
 
 B4 will use the published SDK directly. B5 remains the separate semantic acceptance stage.

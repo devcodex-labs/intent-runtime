@@ -4,7 +4,7 @@ import {fileURLToPath} from 'node:url';
 
 /** Check local package identity before CI or any registry mutation. */
 export function validateRelease(metadata, lock, {refType, tag, ci = false} = {}) {
-  if (metadata.name !== '@devcodex/intent-runtime' || !/^2\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(metadata.version)) throw new Error('Publication requires a stable V2 version.');
+  if (metadata.name !== '@devcodex/intent-runtime' || !/^3\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(metadata.version)) throw new Error('Publication requires a stable V3 version.');
   if (lock.name !== metadata.name || lock.version !== metadata.version || lock.packages?.['']?.name !== metadata.name || lock.packages?.['']?.version !== metadata.version) throw new Error('Package and lock identity differ.');
   if (ci && refType !== 'tag') throw new Error('Publication requires a version tag.');
   if (refType === 'tag' && tag !== 'v' + metadata.version) throw new Error('Tag and package version differ.');

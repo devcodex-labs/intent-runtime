@@ -1,6 +1,6 @@
 # Releasing Intent Runtime
 
-Pushing a version tag starts the release pipeline. A matching stable V2 version, a passing CI matrix, and package checks are enforced by automation. No manually maintained acceptance run IDs or hashes are required.
+Pushing a version tag starts the release pipeline. A matching stable V3 version, a passing CI matrix, and package checks are enforced by automation. No manually maintained acceptance run IDs or hashes are required.
 
 ## One-time publisher setup
 
@@ -23,20 +23,20 @@ After configuration, the reviewed stable tag triggers validation and publication
 
 An `NPM_TOKEN` repository/environment secret is supported as an alternative for an appropriately authorized npm token. An empty GitHub secret list alone does not establish whether trusted publishing is configured. Never treat a dry run as proof of publication authority.
 
-GitHub Pages must use GitHub Actions as its source. The docs workflow deploys to the `github-pages` environment. Its deployment rules must allow `main` for manual documentation updates and the `v2.*` tag pattern for V2 releases. The version guard still restricts publication to a matching stable V2 tag. Environment protection settings remain part of the repository's deployment configuration.
+GitHub Pages must use GitHub Actions as its source. The docs workflow deploys to the `github-pages` environment. Its deployment rules must allow `main` for manual documentation updates and the exact release tag for a release deployment. For 3.0.0, allow `v3.0.0` and retain existing rules. Environment protection settings remain part of the repository's deployment configuration.
 
 ## Prepare and tag
 
-1. Update the version in both `package.json` and the root package entries in `package-lock.json`. Add a matching `## 2.x.y` section to `CHANGELOG.md`; its body becomes the GitHub Release notes. Do not change result `schemaVersion` just because the npm package version changes.
+1. Update the version in both `package.json` and the root package entries in `package-lock.json`. Add a matching `## 3.x.y` section to `CHANGELOG.md`; its body becomes the GitHub Release notes. Do not change result `schemaVersion` just because the npm package version changes.
 2. Review the current public API, upgrade instructions and examples. Run `npm ci`, `npm run typecheck`, `npm run lint`, `npm test`, `npm run test:release`, and `npm run check:package`. For documentation, run `npm --prefix website ci`, `npm run docs:check`, and `npm run docs:build`.
-3. Commit and push the reviewed source. Tag that exact commit, then push the tag. For version 2.0.1:
+3. Commit and push the reviewed source. Wait for the full CI matrix on the exact release commit on `main` and verify the package and environment checks before pushing its tag. For version 3.0.0, with the reviewed commit checked out, run the following commands.
 
 ```bash
-git tag v2.0.1
-git push origin v2.0.1
+git tag v3.0.0
+git push origin refs/tags/v3.0.0
 ```
 
-The version guard rejects prereleases, mismatching tags, and inconsistent lock metadata. Tags outside the supported stable V2 line do not publish.
+The version guard rejects prereleases, mismatching tags, and inconsistent lock metadata. Tags outside the supported stable V3 line do not publish.
 
 ## What runs automatically
 
@@ -65,7 +65,7 @@ First identify the last successful stage and retain the original run's `npm-pack
 | Release succeeded, docs failed | Re-run the failed docs job in the original run. It checks out the exact release SHA. Confirm the site after deployment. |
 | A different artifact already owns the version | Stop. Investigate which bytes and commit were published. Never bypass the integrity comparison; fix forward with a new patch version when source changes are needed. |
 
-For the first V2 release, do not point `latest` back to the incompatible abandoned major as an automatic recovery action. Resolve defects with a reviewed V2 patch. A genuine distribution failure must be reported with its actual registry and workflow state.
+Resolve defects with a reviewed V3 patch. Preserve the published version and tag, and record the actual registry and workflow state when a distribution check fails.
 
 If a defect is confined to an unpublished maintainer verification script, fix and test that script on `main` without changing the published package or tag. Verify the original run's downloaded tarball against the registry with the corrected script. Only after that verification succeeds, resume the GitHub Release using the original assets and authored notes, and dispatch **Deploy Docs** on the existing release tag. Record the failed run and the separate recovery evidence; do not describe the original run as successful.
 

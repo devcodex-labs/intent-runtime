@@ -1,10 +1,10 @@
 # Changelog
 
-## Unreleased
+## 3.0.0
 
-- Use a single request, candidate, result and baseline contract across Native, model API and MCP. Successful results and baselines identify format 3.0. Older format records are not automatically migrated.
-- Structured clarification binds an exact issue target, question and reply revision. Results include a receipt for each admitted reply. The SDK supports schema-free text recognition and local settlement of structured replies.
-- MCP host prepare can return a local result without a model lease. Existing transport dates, tool names, ownership and cancellation behavior continue to support current clients.
+- Breaking change: Native, model API and MCP use one current request, candidate, result and baseline contract. Results and baselines use format 3.0, and model candidates use candidate-3. The SDK does not convert or migrate older formats.
+- Send real text with optional clarification material, or omit input and submit one or more structured replies. Text recognition continues to support schema-free requests. Structured replies bind an exact target, question and revision and are validated locally with zero model calls. Results include a receipt for each admitted reply.
+- MCP host prepare returns a model task for text or a local result without a lease for structured replies. Local settlement carries no new text recognition or business authorization. MCP transport dates, tool names, ownership and cancellation continue to work.
 
 ## 2.0.4
 
