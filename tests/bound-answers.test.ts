@@ -590,6 +590,84 @@ test('B2-R1 R02 distinguishes explicit null from no mapping at the exact observe
   assert.equal(f.calls(), 3);
 });
 
+test('B2-R02-A distinguishes omitted nested answers from present contradictory values', async t => {
+  const delivery = field('delivery');
+  if (delivery.target.kind !== 'field') assert.fail('expected a field binding');
+  delivery.target.location.path = '/delivery/city';
+  delivery.answerForm = {kind: 'choice', options: [
+    {id: 'paris', description: 'Paris', value: 'Paris'},
+    {id: 'none', description: 'No city', value: null},
+    {id: 'unmapped', description: 'Unmapped city'},
+  ]};
+  const before = {delivery: {window: 6}};
+  const baseline = snapshot(existing('owner', before));
+  const windowQuote = {...src, quote: 'Set the delivery window to 13.'};
+  const matchedQuote = {...src, quote: 'I choose Paris.'};
+  const noCityQuote = {...src, quote: 'I choose no city.'};
+  const unmappedQuote = {...src, quote: 'I choose the unmapped city.'};
+  const f = setup({schema: schema({delivery: {type: 'object', properties: {city: {type: ['string', 'null']}, window: number},
+    required: ['window'], additionalProperties: false}})}, () => candidate);
+  const candidate = current([], true);
+  t.after(() => f.sdk.dispose());
+
+  const cases = [
+    {name: 'mapped city omitted', option: 'paris', quote: matchedQuote, observed: {window: 13}, status: 'unresolved'},
+    {name: 'unmapped city omitted', option: 'unmapped', quote: unmappedQuote, observed: {window: 13}, status: 'unresolved'},
+    {name: 'city matches the mapping', option: 'paris', quote: matchedQuote, observed: {city: 'Paris', window: 13}, status: 'resolved'},
+    {name: 'explicit null matches the null mapping', option: 'none', quote: noCityQuote, observed: {city: null, window: 13}, status: 'resolved'},
+    {name: 'explicit null conflicts with a mapped city', option: 'paris', quote: matchedQuote, observed: {city: null, window: 13}},
+    {name: 'present city contradicts the mapping', option: 'paris', quote: matchedQuote, observed: {city: 'Lyon', window: 13}},
+    {name: 'present unmapped city cannot supply a value', option: 'unmapped', quote: unmappedQuote, observed: {city: 'Lyon', window: 13}},
+    {name: 'window update without an answer link', option: undefined, quote: matchedQuote, observed: {window: 13}, status: 'unresolved'},
+  ] as const;
+  const association = (option: string, quote = matchedQuote): AnswerDraft => ({...link(delivery.ref),
+    interpretation: {explanation: 'The text selects this option.', sources: [quote], optionId: option}});
+  const run = (quote = matchedQuote, prior = baseline) => f.parse({input: `${quote.quote} ${windowQuote.quote}`,
+    baseline: prior, fields: 'all', clarification: withAnswers([delivery], input(delivery.ref))});
+  for (const item of cases) await t.test(item.name, async () => {
+    const calls = f.calls();
+    candidate.answers = item.option ? [association(item.option, item.quote)] : [];
+    const obs = observation('delivery', item.observed);
+    obs.sources = Object.hasOwn(item.observed, 'city') ? [item.quote, windowQuote] : [windowQuote];
+    candidate.observations = [obs];
+    if ('status' in item) {
+      const r = await run(item.quote);
+      assert.deepEqual(r.effective.intents[0]?.inputs, {delivery: item.observed});
+      assert.deepEqual(r.fieldResults, [{container: 'inputs', intentId: 'owner', field: 'delivery', path: '/delivery', status: 'present', trigger: 'selection', sourceRefs: obs.sources}]);
+      assert.deepEqual(r.turn.clarificationResults, [{answerRef: association('paris').answerRef, status: item.status,
+        ...(item.option ? {selectedOptionId: item.option} : {})}]);
+      assert.deepEqual(r.turn.changes, []);
+    } else await assert.rejects(run(item.quote), error('MODEL_OUTPUT_INVALID', '/observations/0/valueJson', 'SEMANTIC_INVARIANT'));
+    assert.equal(f.calls(), calls + 1);
+    assert.deepEqual(baseline.intents[0]?.inputs, {delivery: {window: 6}});
+  });
+
+  for (const [presence, withdrawn] of [['known', true], ['not_applicable', false], ['absent', false]] as const) {
+    await t.test(`explicit ${withdrawn ? 'withdrawal' : presence} remains a conflict`, async () => {
+      const calls = f.calls();
+      candidate.answers = [association('paris')];
+      candidate.observations = [observation('delivery', {window: 13}, 'a', 'inputs', presence, withdrawn)];
+      await assert.rejects(run(), error('MODEL_OUTPUT_INVALID', '/observations/0', 'SEMANTIC_INVARIANT'));
+      assert.equal(f.calls(), calls + 1);
+    });
+  }
+
+  await t.test('an existing leaf needs current observation even when it matches the choice', async () => {
+    const calls = f.calls();
+    const prior = snapshot(existing('owner', {delivery: {city: 'Paris', window: 13}}));
+    candidate.answers = [association('paris')];
+    candidate.observations = [];
+    const omitted = await run(matchedQuote, prior);
+    assert.deepEqual(omitted.effective.intents[0]?.inputs, prior.intents[0]?.inputs);
+    assert.deepEqual(omitted.turn.clarificationResults, [{answerRef: association('paris').answerRef, status: 'unresolved', selectedOptionId: 'paris'}]);
+    candidate.observations = [{...observation('delivery', {city: 'Paris', window: 13}), sources: [matchedQuote, windowQuote]}];
+    const confirmed = await run(matchedQuote, prior);
+    assert.deepEqual(confirmed.effective.intents[0]?.inputs, prior.intents[0]?.inputs);
+    assert.deepEqual(confirmed.turn.clarificationResults, [{answerRef: association('paris').answerRef, status: 'resolved', selectedOptionId: 'paris'}]);
+    assert.equal(f.calls(), calls + 2);
+  });
+});
+
 test('B2-R1 R03 merges equivalent frozen field questions and rejects conflicting repeats', async t => {
   const b = field('count', null);
   b.issue.code = 'FIELD_REQUIRED_MISSING';

@@ -80,7 +80,8 @@ export function linkAnswers(draft: BoundDraft, prepared: PreparedAnswers, materi
       }
       if (link.interpreted && observation?.obs.presence === 'known') {
         const observed = resolve(observedValue(observation.index, observation.obs.valueJson), location.path.slice(fieldPath(location.field).length));
-        if (link.option && (link.option.value === undefined || !observed.found || !equalJson(link.option.value, observed.value))) {
+        // The object can establish a sibling update while omitting the answer leaf.
+        if (observed.found && link.option && (link.option.value === undefined || !equalJson(link.option.value, observed.value))) {
           violation('/observations/' + observation.index + '/valueJson', 'SEMANTIC_INVARIANT');
         }
         if (selected(field) && observed.found && observation.obs.sources.some(ref => ref.root === 'input')) link.observationValue = observed.value as JsonValue;
