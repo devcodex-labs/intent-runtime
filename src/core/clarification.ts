@@ -133,6 +133,12 @@ export function attachClarifications(
       if (!key.trim()) violation(questionPath + '/optionKeys/' + optionIndex, 'MISSING_REQUIRED');
       optionKeys.add(key);
     }
+    const form = binding?.answerForm;
+    if (form?.kind === 'open' && local.optionKeys.length || form?.kind === 'choice' && (
+      local.optionKeys.length !== form.options.length || form.options.some((option, i) => option.id !== local.optionKeys[i] ||
+        claim.candidates.find(candidate => candidate.key === option.id)?.description !== option.description))) {
+      violation(questionPath + '/optionKeys', 'SEMANTIC_INVARIANT');
+    }
     const {issue: original, questionOffset} = selections.get(claim.key)!;
     const issue: BoundIntentIssue = issues.get(original.id)!;
     const questionIndex = questionOffset + localIndex;

@@ -1,29 +1,71 @@
-import type { IntentResult, StructuredIntent, IntentConstraint } from '../contracts/public.js';
+import type { CandidateViolationCode, EffectiveIntentSnapshot, IntentResult, StructuredIntent, IntentConstraint, StructuredExpression } from '../contracts/public.js';
 import type { CandidateDraft } from '../model/candidate.js';
 import { violation } from '../contracts/errors.js';
 import { tokens } from '../internal/pointer.js';
 
-export function invariants(result: IntentResult, draft: CandidateDraft): void {
+export function indexSnapshot(snapshot: EffectiveIntentSnapshot, base: string,
+  reject: (path: string, rule: CandidateViolationCode) => never, strictPlacement = false,
+) {
   const nodes = new Map<string, StructuredIntent>(), constraints = new Map<string, IntentConstraint>(), relations = new Set<string>();
-  const putConstraint = (c: IntentConstraint): void => {if (constraints.has(c.id)) violation('', 'DUPLICATE_ID'); constraints.set(c.id, c);};
-  const visit = (tree: StructuredIntent[]): void => {
-    for (const n of tree) {
-      if (nodes.has(n.id)) violation('/effective/intents', 'DUPLICATE_ID'); nodes.set(n.id, n);
-      n.constraints.forEach(putConstraint); const refs = new Set<string>();
-      for (const r of n.references) {if (refs.has(r.id)) violation('/effective/intents', 'DUPLICATE_ID'); refs.add(r.id);}
-      visit(n.children);
+  const nodePaths = new Map<string, string>(), constraintPaths = new Map<string, string>();
+  const at = (path: string, legacy = '') => strictPlacement ? path : legacy;
+  const putConstraint = (c: IntentConstraint, path: string, owner?: string): void => {
+    if (constraints.has(c.id)) reject(at(path + '/id'), 'DUPLICATE_ID');
+    if (strictPlacement && (c.scope.type === 'global' ? undefined : c.scope.intentId) !== owner) reject(path + '/scope', 'FIELD_OWNERSHIP');
+    constraints.set(c.id, c); constraintPaths.set(c.id, path);
+  };
+  const visit = (tree: StructuredIntent[], prefix: string): void => {
+    for (const [index, n] of tree.entries()) {
+      const path = prefix + '/' + index;
+      if (nodes.has(n.id)) reject(at(path + '/id', '/effective/intents'), 'DUPLICATE_ID');
+      nodes.set(n.id, n); nodePaths.set(n.id, path);
+      n.constraints.forEach((c, i) => putConstraint(c, path + '/constraints/' + i, n.id));
+      const refs = new Set<string>();
+      for (const [i, r] of n.references.entries()) {
+        if (refs.has(r.id)) reject(at(path + '/references/' + i + '/id', '/effective/intents'), 'DUPLICATE_ID');
+        refs.add(r.id);
+      }
+      visit(n.children, path + '/children');
     }
   };
-  visit(result.effective.intents); result.effective.constraints.forEach(putConstraint);
+  visit(snapshot.intents, base + '/intents');
+  snapshot.constraints.forEach((c, i) => putConstraint(c, base + '/constraints/' + i));
   for (const c of constraints.values()) {
     if (c.scope.type !== 'global') {
-      const node = nodes.get(c.scope.intentId); if (!node) violation('', 'REFERENCE_NOT_FOUND');
+      const node = nodes.get(c.scope.intentId); if (!node) reject(at(constraintPaths.get(c.id)! + '/scope/intentId'), 'REFERENCE_NOT_FOUND');
       const scope = c.scope;
-      if (scope.type === 'target' && !node.references.some(r => r.id === scope.referenceId)) violation('', 'REFERENCE_NOT_FOUND');
+      if (scope.type === 'target' && !node.references.some(r => r.id === scope.referenceId)) reject(at(constraintPaths.get(c.id)! + '/scope/referenceId'), 'REFERENCE_NOT_FOUND');
+    }
+    if (strictPlacement && c.expression) {
+      const visitExpression = (expression: StructuredExpression, path: string): void => {
+        if (expression.type === 'comparison') {
+          for (const side of ['left', 'right'] as const) {
+            const operand = expression[side];
+            if (operand.type !== 'input') continue;
+            if (!nodes.has(operand.intentId)) reject(path + '/' + side + '/intentId', 'REFERENCE_NOT_FOUND');
+            try {tokens(operand.path);} catch {reject(path + '/' + side + '/path', 'STRUCTURE');}
+          }
+        } else if (expression.type === 'not') visitExpression(expression.item, path + '/item');
+        else expression.items.forEach((item, i) => visitExpression(item, path + '/items/' + i));
+      };
+      visitExpression(c.expression, constraintPaths.get(c.id)! + '/expression');
     }
   }
-  for (const n of nodes.values()) for (const r of n.references) if (r.kind === 'intent' && !nodes.has(r.ref!)) violation('', 'REFERENCE_NOT_FOUND');
-  for (const r of result.effective.relations) {if (relations.has(r.id)) violation('', 'DUPLICATE_ID'); relations.add(r.id); if (!nodes.has(r.fromId) || !nodes.has(r.toId)) violation('', 'REFERENCE_NOT_FOUND');}
+  for (const n of nodes.values()) for (const [i, r] of n.references.entries()) {
+    if (r.kind === 'intent' && !nodes.has(r.ref!)) reject(at(nodePaths.get(n.id)! + '/references/' + i + '/ref'), 'REFERENCE_NOT_FOUND');
+  }
+  for (const [i, r] of snapshot.relations.entries()) {
+    const path = base + '/relations/' + i;
+    if (relations.has(r.id)) reject(at(path + '/id'), 'DUPLICATE_ID');
+    relations.add(r.id);
+    if (!nodes.has(r.fromId)) reject(at(path + '/fromId'), 'REFERENCE_NOT_FOUND');
+    if (!nodes.has(r.toId)) reject(at(path + '/toId'), 'REFERENCE_NOT_FOUND');
+  }
+  return {nodes, nodePaths, constraints, constraintPaths, relations};
+}
+
+export function invariants(result: IntentResult, draft: CandidateDraft): void {
+  const {nodes, constraints, relations} = indexSnapshot(result.effective, '/effective', violation);
   for (const id of result.turn.intentIds) if (!nodes.has(id)) violation('/turn/intentIds', 'REFERENCE_NOT_FOUND');
   // Withdrawal describes removal of a prior intent. Constraint removal is an
   // amendment (EX-15); a newly requested business cancellation is request

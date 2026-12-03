@@ -1,6 +1,8 @@
 import { Worker } from 'node:worker_threads';
 import { IntentError } from '../contracts/errors.js';
 import type { IntentErrorCode, IntentErrorStage } from '../contracts/public.js';
+import type { AnswerFieldEvidence, FieldLocation } from '../contracts/clarification.js';
+import type { LocalScope, LocalScopeResult } from './settlement.js';
 export interface ValidationTask {
   draft: import('../model/candidate.js').CandidateDraft;
   materials: Record<string, unknown>;
@@ -8,15 +10,24 @@ export interface ValidationTask {
   extension?: import('../contracts/public.js').JsonObject;
   selection: string[]; extensions: boolean; maxBytes: number; maxSchemaBytes: number; maxDepth: number; maxChecks: number; used: number;
   clarification?: true;
+  answerValues?: AnswerFieldEvidence[];
 }
+export type CoordinateCheck = {location: FieldLocation; path: string};
+export type KnownNullCheck = {location: FieldLocation; path: string; values: import('../contracts/public.js').JsonObject};
+export type SettlementTask = Pick<ValidationTask, 'schema' | 'extension' | 'maxSchemaBytes' | 'maxDepth' | 'maxChecks' | 'used'> & {
+  local: LocalScope[];
+  coordinates: CoordinateCheck[];
+  knownNulls: KnownNullCheck[];
+};
 export interface ValidationReply {
   values: import('../model/candidate.js').CheckedField[];
   issues: import('../model/candidate.js').CheckedIssue[];
   used: number;
   expressions: Array<{key: string; value: import('../contracts/public.js').StructuredExpression}>;
   inputPaths: string[];
+  local?: LocalScopeResult[];
 }
-interface Entry {data: ValidationTask; signal: AbortSignal; resolve: (r: ValidationReply) => void; reject: (e: IntentError) => void; abort: () => void; usage?: (used: number) => void}
+interface Entry {data: ValidationTask | SettlementTask; signal: AbortSignal; resolve: (r: ValidationReply) => void; reject: (e: IntentError) => void; abort: () => void; usage?: (used: number) => void}
 // One owned worker per Intent. Queue length is already bounded by recognition leases.
 export class ValidationRunner {
   private worker: Worker | undefined;
@@ -25,7 +36,7 @@ export class ValidationRunner {
   private closing = false;
   private terminating = false;
   private termination: Promise<void> = Promise.resolve();
-  run(data: ValidationTask, signal: AbortSignal, usage?: (used: number) => void): Promise<ValidationReply> {
+  run(data: ValidationTask | SettlementTask, signal: AbortSignal, usage?: (used: number) => void): Promise<ValidationReply> {
     return new Promise((resolve, reject) => {
       if (signal.aborted) {reject(signal.reason); return;}
       if (this.closing) {reject(new IntentError('INSTANCE_DISPOSED')); return;}

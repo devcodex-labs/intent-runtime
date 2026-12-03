@@ -59,3 +59,31 @@ export const CLARIFICATION_RESULT_SCHEMA = {
     }},
   }}},
 };
+
+const answerRef = strict({kind: literal('answer'), ...binding.properties});
+const address = {container: {enum: ['inputs', 'facts', 'extensions']}, field: string};
+const answerDraft = strict({answerRef,
+  field: strict({ownerKey: {anyOf: [string, {type: 'null'}]}, ...address}),
+  interpretation: strict({explanation: text, sources: {...issueDraft.properties.sources, minItems: 1}, optionId: atom}, ['optionId']),
+}, ['field', 'interpretation']);
+export const BOUND_CANDIDATE_SCHEMA = {...CLARIFICATION_CANDIDATE_SCHEMA, properties: {
+  ...CLARIFICATION_CANDIDATE_SCHEMA.properties, answers: {type: 'array', items: answerDraft},
+}};
+
+const turn = INTENT_RESULT_SCHEMA.properties.turn;
+const results = {type: 'array', items: strict({answerRef,
+  status: {enum: ['resolved', 'unresolved', 'declined']}, selectedOptionId: atom,
+  fieldEffect: strict({fieldResultPointer: string, valuePointer: string}),
+}, ['selectedOptionId', 'fieldEffect'])};
+const textTurn = {...turn, properties: {...turn.properties, clarificationResults: results}, required: [...turn.required, 'clarificationResults']};
+export const BOUND_TEXT_RESULT_SCHEMA = {...CLARIFICATION_RESULT_SCHEMA,
+  properties: {...CLARIFICATION_RESULT_SCHEMA.properties, turn: textTurn},
+};
+const {input: _input, ...localProperties} = BOUND_TEXT_RESULT_SCHEMA.properties;
+const {normalizedInput: _normalized, ...localTurn} = textTurn.properties;
+export const LOCAL_ANSWER_RESULT_SCHEMA = {...BOUND_TEXT_RESULT_SCHEMA,
+  required: BOUND_TEXT_RESULT_SCHEMA.required.filter(key => key !== 'input'),
+  properties: {...localProperties, turn: {...textTurn, required: textTurn.required.filter(key => key !== 'normalizedInput'),
+    properties: {...localTurn, kind: literal('answer'), changes: {type: 'array', maxItems: 0}},
+  }},
+};

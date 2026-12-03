@@ -1,14 +1,14 @@
 import type { JsonObject, JsonValue, SourceRef } from '../contracts/public.js';
 import { IntentError, violation } from '../contracts/errors.js';
 import type { CandidateDraft, CheckedField, CheckedIssue, Observation, NodeDraft } from '../model/candidate.js';
-import type { ClarificationIssueDraft } from '../contracts/clarification.js';
+import type { AnswerFieldEvidence, ClarificationIssueDraft } from '../contracts/clarification.js';
 import { cloneJson, decodeJson, equalJson, measure, plain } from '../internal/json.js';
 import { tokens, escapeToken } from '../internal/pointer.js';
 import { sourceValue } from '../internal/source.js';
 import { Definition } from './compile.js';
-import { ABSENT, BusinessValidator, classify, ValidationBudget, type Verdict } from './validate.js';
+import { BusinessValidator, proveField, ValidationBudget, type Verdict } from './validate.js';
 
-export function checkFields(draft: CandidateDraft, materials: Record<string, unknown>, schema: Definition | undefined, extension: Definition | undefined, selection: string[], outputExtensions: boolean, validator: BusinessValidator, budget: ValidationBudget, maxBytes: number, maxDepth: number, clarification = false): {values: CheckedField[]; issues: CheckedIssue[]} {
+export function checkFields(draft: CandidateDraft, materials: Record<string, unknown>, schema: Definition | undefined, extension: Definition | undefined, selection: string[], outputExtensions: boolean, validator: BusinessValidator, budget: ValidationBudget, maxBytes: number, maxDepth: number, clarification = false, answerValues: AnswerFieldEvidence[] = []): {values: CheckedField[]; issues: CheckedIssue[]} {
   const messages = draft.messages;
   if (Object.values(messages).some(v => !v.trim())) violation('/messages', 'STRUCTURE');
   const values: CheckedField[] = [], issues: CheckedIssue[] = [];
@@ -74,7 +74,8 @@ export function checkFields(draft: CandidateDraft, materials: Record<string, unk
     const priorValues = previous?.[container];
     const inherited = (plain(priorValues) ? priorValues : {}) as JsonObject;
     const observations = draft.observations.filter(o => o.ownerKey === key && o.container === container), current = new Map<string, Observation>();
-    const directory = [...new Set([...Object.keys(inherited), ...observations.map(o => o.field)])];
+    const answered = new Map(answerValues.filter(a => a.ownerKey === key && a.container === container).map(a => [a.field, a]));
+    const directory = [...new Set([...Object.keys(inherited), ...observations.map(o => o.field), ...answered.keys()])];
     const known: Record<string, unknown> = cloneJson(inherited), changed = new Set<string>();
     for (const o of observations) {
       if (current.has(o.field)) violation('/observations', 'DUPLICATE_ID'); current.set(o.field, o);
@@ -91,7 +92,12 @@ export function checkFields(draft: CandidateDraft, materials: Record<string, unk
       }
       if (o.withdrawn) changed.add(o.field);
     }
+    for (const [field, answer] of answered) {
+      if (!equalJson(inherited[field], answer.value)) changed.add(field);
+      Object.defineProperty(known, field, {value: answer.value, enumerable: true, writable: true, configurable: true});
+    }
     const absentFields = new Set(observations.filter(o => o.presence === 'absent').map(o => o.field));
+    const presence = new Map(observations.flatMap(o => o.presence === 'absent' || o.presence === 'present_unknown' ? [[o.field, o.presence] as const] : []));
     const semanticFields = new Map<string, boolean>();
     const requiresProse = (field: string): boolean => {
       if (!semanticFields.has(field)) semanticFields.set(field, scope.spec?.needsSemantics(field, known, absentFields) ?? false);
@@ -105,7 +111,7 @@ export function checkFields(draft: CandidateDraft, materials: Record<string, unk
     for (const field of checks) {
       const selected = scope.selected.includes(field), observation = current.get(field), path = '/' + escapeToken(field);
       const oldSource: SourceRef[] = scope.owner?.priorRef && Object.hasOwn(inherited, field) ? [{root: scope.owner.priorRef.root, pointer: scope.owner.priorRef.pointer + '/' + container + path}] : [];
-      const sources = observation?.sources.length ? observation.sources : oldSource;
+      const sources = answered.has(field) ? [] : observation?.sources.length ? observation.sources : oldSource;
       let usedProvidedMaterials = false;
       const historySources = (refs: SourceRef[]): boolean => refs.some(ref => ['context', 'baseline'].includes(ref.root));
       let status: CheckedField['status'], code: string | undefined, explanation: string | undefined, value: JsonValue | undefined, verdict: Verdict | undefined;
@@ -132,30 +138,9 @@ export function checkFields(draft: CandidateDraft, materials: Record<string, unk
         explanation = messages.noValue;
       } else if (!scope.spec) { status = 'unknown'; code = 'FIELD_VALIDATION_UNDETERMINED'; explanation = messages.noDeclaration; }
       else {
-        const plan = scope.spec.plan(field, directory), domains = new Map<string, unknown[]>(); let open = false;
+        const plan = scope.spec.plan(field, directory);
         usedProvidedMaterials ||= [...plan.reads].some(dependency => historySources(current.get(dependency)?.sources ?? []));
-        for (const dependency of plan.reads) if (!Object.hasOwn(known, dependency)) {
-          const o = current.get(dependency);
-          if (o?.presence === 'absent') domains.set(dependency, [ABSENT]);
-          else {
-            // A presence-only obligation is invariant under all substitutions
-            // of this value. Its complete quotient has only absent/present
-            // classes. The representative never enters authoritative inputs.
-            const domain = plan.valueReads.has(dependency) ? scope.spec.domain(dependency) : [true];
-            if (!domain) { open = true; break; }
-            domains.set(dependency, o?.presence === 'present_unknown' ? domain : [ABSENT, ...domain]);
-          }
-        }
-        if (open) {
-          // A failed fully determined conjunct proves failure in EVERY world,
-          // even when another atomic obligation has an infinite unknown domain.
-          // Do not use a successful projection to claim global validity.
-          const presence = new Set([...Object.keys(known), ...observations.filter(o => ['absent', 'present_unknown'].includes(o.presence)).map(o => o.field)]);
-          const certainRule = plan.certainRule(new Set(Object.keys(known)), presence), certainData = cloneJson(known);
-          for (const o of observations) if (o.presence === 'present_unknown') Object.defineProperty(certainData, o.field, {value: true, enumerable: true, writable: true, configurable: true});
-          const certain = validator.validate(certainRule, certainData, budget);
-          verdict = certain.valid ? {status: 'unknown', reason: 'open', errors: []} : {status: 'invalid', reason: 'exhaustive', errors: certain.errors};
-        } else verdict = classify(plan.rule, known, domains, validator, budget);
+        verdict = proveField(scope.spec, plan, known, presence, validator, budget);
         if (verdict.status === 'valid') { value = known[field] as JsonValue; status = value === null ? 'explicit_null' : 'present'; if (status === 'explicit_null') explanation = messages.explicitNull; }
         else if (verdict.status === 'invalid') { status = selected ? 'invalid' : 'invalidated'; code = selected ? 'FIELD_VALUE_INVALID' : 'FIELD_INVALIDATED'; explanation = messages.invalid; }
         else { status = 'unknown'; code = verdict.reason === 'open' ? 'FIELD_VALIDATION_UNDETERMINED' : 'FIELD_DEPENDENCY_MISSING'; explanation = verdict.reason === 'open' ? messages.open : messages.mixed; }

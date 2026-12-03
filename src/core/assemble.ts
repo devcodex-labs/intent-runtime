@@ -5,7 +5,7 @@ import { cloneJson, decodeJson, measure, equalJson } from '../internal/json.js';
 import { resolve, tokens } from '../internal/pointer.js';
 import { sourceValue } from '../internal/source.js';
 import type { CandidateDraft, CheckedField, CheckedIssue, Locator } from '../model/candidate.js';
-import type { BoundIntentResult, ClarificationDraft, VerifiedBinding } from '../contracts/clarification.js';
+import type { BoundIntentResult, ClarificationDraft, ClarificationIssueDraft, VerifiedBinding } from '../contracts/clarification.js';
 import { attachClarifications } from './clarification.js';
 
 export function assemble(draft: CandidateDraft, materials: Record<string, unknown>, fields: CheckedField[], fieldIssues: CheckedIssue[], flags: Required<import('../contracts/public.js').IntentOutputOptions>, options: {expressions: Map<string, StructuredExpression>; inputPaths: Set<string>; maxBytes: number; maxDepth: number; clarificationBindings?: readonly VerifiedBinding[]}): BoundIntentResult {
@@ -197,14 +197,19 @@ export function assemble(draft: CandidateDraft, materials: Record<string, unknow
   }
   const modelIssues = new Map<string, IntentResult['issues'][number]>();
   const questionOffsets = options.clarificationBindings && new Map<string, number>();
+  const frozenForms = new Map((options.clarificationBindings ?? []).filter(record => record.answerForm).map(record =>
+    [JSON.stringify([record.binding.scopeRef, record.binding.ref, record.binding.revision]), record.answerForm!]));
   for (const [index, q] of draft.issues.entries()) {
     if (issueIds.has(q.key)) violation('/issues/' + index + '/key', 'DUPLICATE_ID');
     const mergedId = aliases.get(q.key), optionIds = new Map<string, string>();
+    const tuple = questionOffsets && (q as ClarificationIssueDraft).clarification?.binding;
+    const form = tuple && frozenForms.get(JSON.stringify([tuple.scopeRef, tuple.ref, tuple.revision]));
+    const fixedIds = form && form.kind === 'choice' ? new Set(form.options.map(option => option.id)) : undefined;
     for (const [candidateIndex, candidate] of q.candidates.entries()) {
       if (optionIds.has(candidate.key)) violation('/issues/' + index + '/candidates/' + candidateIndex + '/key', 'DUPLICATE_ID');
       // Candidate keys are local to their original issue. Namespace them when
       // combining issues so overlapping keys cannot change a question's options.
-      optionIds.set(candidate.key, mergedId ? 'candidate-' + randomUUID() : candidate.key);
+      optionIds.set(candidate.key, mergedId && !fixedIds?.has(candidate.key) ? 'candidate-' + randomUUID() : candidate.key);
     }
     const base = '/issues/' + index;
     const owner = q.ownerKey ? id('intent', q.ownerKey, questionOffsets ? base + '/ownerKey' : '') : undefined;
