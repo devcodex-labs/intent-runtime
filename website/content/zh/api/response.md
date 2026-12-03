@@ -66,7 +66,7 @@ try {
 <!-- result: native -->
 ```json
 {
-  "schemaVersion": "2.0-draft.6",
+  "schemaVersion": "3.0",
   "input": "查询订单000123，不要取消订单",
   "status": "complete",
   "turn": {
@@ -107,10 +107,11 @@ try {
         "effect": "applied"
       }
     ],
-    "facts": {}
+    "facts": {},
+    "clarificationResults": []
   },
   "effective": {
-    "schemaVersion": "2.0-draft.6",
+    "schemaVersion": "3.0",
     "coverage": "complete",
     "scope": "current_request",
     "intents": [
@@ -173,8 +174,8 @@ try {
 
 | 路径 | 类型 | 出现条件 | 含义与示例 |
 |---|---|---|---|
-| schemaVersion | '2.0-draft.6' | 必有 | 结果格式版本，不是 npm 版本或请求序号 |
-| input | string | 必有 | 本次原始 input，不用 normalizedInput 替换原文 |
+| schemaVersion | '3.0' | 必有 | 结果格式版本，不是 npm 版本或请求序号 |
+| input | string | 仅文本 | 本次原始 input，不用 normalizedInput 替换原文 |
 | status | 'complete' 或 'partial' | 必有 | 当前理解完整度，不保证字段齐全、业务授权或业务已执行 |
 | turn | TurnUnderstanding | 必有 | 本轮语义、关联、变化和事实 |
 | effective | EffectiveIntentSnapshot | 必有 | 基于相关材料理解的唯一有效意图树及约束 |
@@ -190,7 +191,8 @@ try {
 | 路径 | 类型 | 出现条件 | 含义与示例 |
 |---|---|---|---|
 | turn.kind | TurnUnderstanding['kind'] | 必有 | request/amendment/confirmation/rejection/withdrawal/answer/statement/mixed/unclear |
-| turn.normalizedInput | string | 必有 | 忠实整理本轮表达，不补业务步骤或未提供事实 |
+| turn.normalizedInput | string | 仅文本 | 忠实整理本轮表达，不补业务步骤或未提供事实 |
+| turn.clarificationResults | ClarificationResult[] | 必有 | 每个已受理答复一个收据，包含 answerRef 和可选的 selectedOptionId 或 fieldEffect |
 | turn.intentIds | string[] | 必有 | 关联当前有效意图；已撤回目标不留在此数组 |
 | turn.changes | IntentChange[] | 必有 | 仅表达本轮引起的关联和变化，不是业务执行指令 |
 | turn.facts | JsonObject | 必有 | 没有操作意图的所选事实；未选择字段时不自动提取 |
@@ -221,7 +223,7 @@ global约束没有所属意图。Host/自定义executor的global候选必须使�
 
 | 路径 | 类型 | 出现条件 | 含义与示例 |
 |---|---|---|---|
-| effective.schemaVersion | '2.0-draft.6' | 必有 | 作为下一轮 baseline 的格式版本 |
+| effective.schemaVersion | '3.0' | 必有 | 作为下一轮 baseline 的格式版本 |
 | effective.coverage | complete/partial/unavailable | 必有 | 相关历史和材料覆盖程度，不等同根级 status |
 | effective.scope | current_request/provided_materials | 必有 | 只用了本轮请求，或使用了已提供的相关历史材料 |
 | effective.intents | StructuredIntent[] | 必有 | 顶层意图；完整意图仅在此树中保存 |
@@ -267,7 +269,7 @@ global约束没有所属意图。Host/自定义executor的global候选必须使�
 <!-- result: requirements -->
 ```json
 {
-  "schemaVersion": "2.0-draft.6",
+  "schemaVersion": "3.0",
   "input": "请实现用户模块，包含可并行开发的登录和注册。登录需要邮箱验证码，审核通过后才启用；优先沿用现有样式。整个模块不要修改数据库，交付中文使用说明。",
   "status": "complete",
   "turn": {
@@ -400,10 +402,11 @@ global约束没有所属意图。Host/自定义executor的global候选必须使�
         "effect": "applied"
       }
     ],
-    "facts": {}
+    "facts": {},
+    "clarificationResults": []
   },
   "effective": {
-    "schemaVersion": "2.0-draft.6",
+    "schemaVersion": "3.0",
     "coverage": "complete",
     "scope": "current_request",
     "intents": [
@@ -581,6 +584,7 @@ global约束没有所属意图。Host/自定义executor的global候选必须使�
 |---|---|---|---|
 | Q.id | string | 必有 | 本结果的问题身份，不是持久业务任务号 |
 | Q.code | string | 必有 | 语义或字段问题码，见[错误参考](/zh/api/errors) |
+| Q.clarification | IssueClarification | 可选 | 具体目标、依据和正式问题下标。supplied 目标需要精确绑定 |
 | Q.category | ambiguity/missing/conflict/data/context | 必有 | 问题分类，与异常 stage 不同 |
 | Q.message | string | 必有 | 面向调用方的解释 |
 | Q.container | inputs/facts/extensions | 可选 | 字段问题的归属容器 |
@@ -662,7 +666,7 @@ JSON Pointer：空串指根，`/meta/` 指空属性名，`~0` 表示波浪号，
 - Native `parse()` 正常返回 IntentResult，技术失败抛出 IntentError。
 - executor MCP 的 intent_runtime_parse 成功把相同 IntentResult 放在 structuredContent，content 中为同一 JSON，isError=false。
 - host 的 prepare 返回 HostTask，当前宿主生成 candidateText，accept 才返回最终 IntentResult；cancel 返回取消状态。候选不是最终响应。
-- MCP 技术失败为 isError=true，content 文本包含 `{error: SerializedIntentError}`，不附 structuredContent 或 partialResult。
+- MCP 技术失败为 isError=true，content 文本包含 `{error: SerializedIntentError}`，不附 structuredContent。
 - 声明协议对应的额外信封字段和 SDK 协商见[MCP 接入](/zh/api/mcp#协议与远程调用)，不把协议外层字段加到 Native IntentResult。
 
 <a href="/intent-runtime/examples/executor-request.json" download target="_blank" rel="noopener noreferrer">executor 标准请求</a> · <a href="/intent-runtime/examples/executor-result.json" download target="_blank" rel="noopener noreferrer">executor 完整工具回复</a>
@@ -674,3 +678,9 @@ JSON Pointer：空串指根，`/meta/` 指空属性名，`~0` 表示波浪号，
 <a href="/intent-runtime/examples/clarification-request.json" download target="_blank" rel="noopener noreferrer">Host 澄清配置与请求</a> · <a href="/intent-runtime/examples/clarification-result.json" download target="_blank" rel="noopener noreferrer">Host 澄清完整结果</a>
 
 同版本 `INTENT_RESULT_SCHEMA` 可验证响应形状，不能证明自然语言理解正确。对结果采取什么业务动作仍由调用方决定；[结果消费](/zh/guide/results)与[多轮材料](/zh/guide/multi-turn)给出处理步骤。
+
+## 局部答复示例
+
+- <a href="/intent-runtime/examples/local-answer-request.json" download target="_blank" rel="noopener noreferrer">结构化答复请求</a>
+- <a href="/intent-runtime/examples/local-answer-result.json" download target="_blank" rel="noopener noreferrer">局部结果</a>
+- <a href="/intent-runtime/examples/local-answer-example.json" download target="_blank" rel="noopener noreferrer">完整场景数据</a>

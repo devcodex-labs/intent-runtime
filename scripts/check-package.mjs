@@ -23,7 +23,7 @@ const [{filename}] = JSON.parse(npm(['pack','--ignore-scripts','--pack-destinati
 const tarball = path.join(archives, filename), packed = await readFile(tarball), hash = createHash('sha256').update(packed).digest('hex');
 await writeFile(path.join(archives, 'SHA256SUMS'), hash + '  ' + filename + '\n');
 const metadata = JSON.parse(await readFile(path.join(repo, 'package.json'), 'utf8'));
-const candidate = {version: 'candidate-2', kind: 'request', normalizedInput: 'Query supplied order', relatedKeys: ['order'], historyCoverage: 'complete', usedHistory: false,
+const candidate = {version: 'candidate-3', kind: 'request', normalizedInput: 'Query supplied order', relatedKeys: ['order'], historyCoverage: 'complete', usedHistory: false,
   messages: Object.fromEntries(['changed','notApplicable','noValue','noDeclaration','explicitNull','invalid','open','mixed','semanticUnknown','unresolved','relationConflict'].map(k => [k, 'Supplied material explanation: ' + k])),
   nodes: [{key:'order', parentKey:null, priorRef:null, domain:'order', action:'query', target:'000123', goal:'Query order 000123', understanding:'clear', optional:null, expectedOutput:[], sources:[{root:'input', pointer:''}]}],
   constraints:[], references:[], relations:[], priorTargets:[], changes:[{operation:'add', effect:'applied', targetKind:'intent', targetKey:'order', conditionKey:null, description:'Current query', sources:[{root:'input',pointer:''}], deltaHints:[]}],
@@ -35,16 +35,26 @@ for (const omit of [false, true]) {
   await writeFile(path.join(consumer, 'candidate.json'), JSON.stringify(candidate));
   await writeFile(path.join(consumer, 'verify.mjs'), `import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {Intent, IntentError} from '@devcodex/intent-runtime';
+import {Intent, IntentError, INTENT_REQUEST_SCHEMA, INTENT_RESULT_SCHEMA} from '@devcodex/intent-runtime';
 import {createApiExecutor} from '@devcodex/intent-runtime/adapters/api';
 import {createIntentMcpAdapter} from '@devcodex/intent-runtime/mcp';
-import {s} from 'schema-dsl/pure';
+import {s, Validator} from 'schema-dsl/pure';
 const candidate=await readFile(new URL('./candidate.json',import.meta.url),'utf8');
 const intent=new Intent({schema:s({orderId:'string!'}),executor:{id:'package-controlled-language',async generate(){return {outcome:'complete',text:candidate};}}});
 const adapter=createIntentMcpAdapter({mode:'host',instances:{orders:intent}});
 try {
  const first=await intent.parse({input:'query order 000123',fields:['orderId']}); assert.equal(first.effective.intents[0].inputs.orderId,'000123');
  const session=adapter.connect({protocolVersion:'2026-07-28'});
+ const request={fields:['orderId'],clarification:{scopeRef:'package-check',bindings:[{
+   ref:'answer',revision:1,origin:'declared',state:'pending',target:{kind:'field',location:{container:'facts',intentId:null,field:'orderId',path:'/orderId'}},
+   issue:{category:'data',code:'FIELD_REQUIRED_MISSING'},answerForm:{kind:'open'},
+ }],responses:[{ref:'answer',revision:1,kind:'value',value:'000123'}]}};
+ const validated=new Validator({logger:false,strict:false}); assert(validated.validate(INTENT_REQUEST_SCHEMA,request).valid);
+ const local=await intent.parse(request); assert.equal(local.turn.facts.orderId,'000123');
+ assert(validated.validate(INTENT_RESULT_SCHEMA,local).valid);
+ const completed=await session.callTool('intent_runtime_prepare',request);assert.equal(completed.isError,false);
+ assert.equal(completed.structuredContent.kind,'local_result');assert.deepEqual(completed.structuredContent.result,local);
+ assert.deepEqual(Object.keys(completed.structuredContent).sort(),['kind','result']);
  const p=await session.callTool('intent_runtime_prepare',{input:'query order 000123',fields:['orderId']});assert.equal(p.isError,false);
  const t=p.structuredContent;
  const done=await session.callTool('intent_runtime_accept',{requestId:t.requestId,submissionToken:t.submissionToken,candidateText:candidate});assert.equal(done.structuredContent.effective.intents[0].inputs.orderId,'000123');assert.equal(done.resultType,'complete');
@@ -53,15 +63,22 @@ try {
 console.log('Installed Native/worker/API/MCP entries verified.');
 `);
   run(process.execPath, ['verify.mjs'], consumer);
-  await writeFile(path.join(consumer, 'consumer.ts'), `import {Intent,type ModelExecutor} from '@devcodex/intent-runtime';
+  await writeFile(path.join(consumer, 'consumer.ts'), `import {Intent,type LocalAnswerRequest,type LocalAnswerResult,type TextIntentResult,type ModelExecutor} from '@devcodex/intent-runtime';
 import {createApiExecutor,type ApiExecutorConfig} from '@devcodex/intent-runtime/adapters/api';
-import {createIntentMcpAdapter,type IntentMcpServerConfig} from '@devcodex/intent-runtime/mcp';
+import {createIntentMcpAdapter,type HostPrepareResult,type IntentMcpServerConfig} from '@devcodex/intent-runtime/mcp';
 interface AgentState { arbitrary: { count: number } }
 declare const state: AgentState; declare const executor:ModelExecutor;
-const i=new Intent({executor});void i.parse({input:'query',context:state});
+const i=new Intent({executor});const text:Promise<TextIntentResult>=i.parse({input:'query',context:state});void text;
+declare const local:LocalAnswerRequest; const result:Promise<LocalAnswerResult>=i.parse(local);void result;
+// @ts-expect-error A request without text needs at least one structured response.
+void i.parse({clarification:{scopeRef:'check',bindings:[],responses:[]}});
+// @ts-expect-error The local result has no normalized input.
+void result.then(r => r.turn.normalizedInput.trim());
 const api:ApiExecutorConfig={provider:'openai',model:'configured',apiKey:'configured'};createApiExecutor(api);
 const config:IntentMcpServerConfig={mode:'host',instances:{main:{}}};void config;
 createIntentMcpAdapter({mode:'host',instances:{main:i}});
+declare const prepared:HostPrepareResult;
+if(prepared.kind==='local_result'){const r:LocalAnswerResult=prepared.result;void r;}else{const token:string=prepared.submissionToken;void token;}
 `);
   run(process.execPath, ['node_modules/typescript/bin/tsc','--noEmit','--strict','--module','NodeNext','--moduleResolution','NodeNext','--target','ES2022','--skipLibCheck','consumer.ts'], consumer);
   const installed = path.join(consumer, 'node_modules', ...metadata.name.split('/'));
@@ -72,5 +89,5 @@ createIntentMcpAdapter({mode:'host',instances:{main:i}});
   if (omit) for (const packageName of ['@modelcontextprotocol/server','@modelcontextprotocol/client']) if ((await readdir(path.join(consumer, 'node_modules/@modelcontextprotocol')).catch(() => [])).includes(packageName.split('/')[1])) throw new Error('Optional dependency isolation was not tested.');
 }
 function assertSame(a,b) {if (!a.equals(b)) throw new Error('Installed artifact differs from the built package.');}
-await writeFile(path.join(work, 'verification.json'), JSON.stringify({node:process.version, packageVersion:metadata.version, contractVersion:'2.0-draft.6', tarball, sha256:hash, cases:['native-worker','api-entry-error-identity','mcp-shared-core','consumer-types','cli-help','without-optional-sdk','installed-byte-identity']},null,2)+'\n');
+await writeFile(path.join(work, 'verification.json'), JSON.stringify({node:process.version, packageVersion:metadata.version, contractVersion:'3.0', tarball, sha256:hash, cases:['native-worker','api-entry-error-identity','mcp-shared-core','consumer-types','cli-help','without-optional-sdk','installed-byte-identity']},null,2)+'\n');
 console.log('Empty-directory tarball verified on ' + process.version + '. SHA-256 ' + hash);

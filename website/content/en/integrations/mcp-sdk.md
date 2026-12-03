@@ -194,3 +194,7 @@ This example uses stdio; do not print application logs on stdout. Connect a clie
 See [Adapter reference](/api/mcp#adapter-api) for negotiation, ownership and error envelopes. An existing HTTP service keeps its listener and session management.
 
 </details>
+
+### Local result lifecycle
+
+Forward both request shapes. For host prepare, branch on structuredContent.kind before calling the model. local_result completes the call. Forward the real AbortSignal and close the logical session when its client disconnects to cancel in-flight local validation.

@@ -50,7 +50,7 @@
       "discount"
     ],
     "baseline": {
-      "schemaVersion": "2.0-draft.6",
+      "schemaVersion": "3.0",
       "coverage": "complete",
       "scope": "provided_materials",
       "intents": [
@@ -78,7 +78,7 @@
     }
   },
   "result": {
-    "schemaVersion": "2.0-draft.6",
+    "schemaVersion": "3.0",
     "input": "撤回优惠参数要求，VIP和编号保持不变",
     "status": "complete",
     "turn": {
@@ -104,10 +104,11 @@
           "effect": "applied"
         }
       ],
-      "facts": {}
+      "facts": {},
+      "clarificationResults": []
     },
     "effective": {
-      "schemaVersion": "2.0-draft.6",
+      "schemaVersion": "3.0",
       "coverage": "complete",
       "scope": "provided_materials",
       "intents": [

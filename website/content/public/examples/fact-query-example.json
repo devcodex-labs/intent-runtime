@@ -25,7 +25,7 @@
     }
   },
   "result": {
-    "schemaVersion": "2.0-draft.6",
+    "schemaVersion": "3.0",
     "input": "查询这个订单，不要取消订单",
     "status": "complete",
     "turn": {
@@ -66,10 +66,11 @@
           "effect": "applied"
         }
       ],
-      "facts": {}
+      "facts": {},
+      "clarificationResults": []
     },
     "effective": {
-      "schemaVersion": "2.0-draft.6",
+      "schemaVersion": "3.0",
       "coverage": "complete",
       "scope": "provided_materials",
       "intents": [

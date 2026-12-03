@@ -8,7 +8,7 @@
     "input": "实现登录，短信验证码或邮箱验证码，方式还没确定；先不修改代码"
   },
   "result": {
-    "schemaVersion": "2.0-draft.6",
+    "schemaVersion": "3.0",
     "input": "实现登录，短信验证码或邮箱验证码，方式还没确定；先不修改代码",
     "status": "partial",
     "turn": {
@@ -49,10 +49,11 @@
           "effect": "applied"
         }
       ],
-      "facts": {}
+      "facts": {},
+      "clarificationResults": []
     },
     "effective": {
-      "schemaVersion": "2.0-draft.6",
+      "schemaVersion": "3.0",
       "coverage": "partial",
       "scope": "current_request",
       "intents": [
@@ -129,7 +130,19 @@
               "email"
             ]
           }
-        ]
+        ],
+        "clarification": {
+          "target": {
+            "kind": "proposedValue",
+            "owner": {
+              "kind": "intent",
+              "id": "intent-11"
+            },
+            "label": "登录方式"
+          },
+          "basis": "proposed",
+          "questionIndex": 0
+        }
       }
     ],
     "inferences": []

@@ -7,7 +7,7 @@
   "request": {
     "input": "Withdraw registration and its parallel relationship. Keep sign-in, change the instructions to English, and keep everything else.",
     "baseline": {
-      "schemaVersion": "2.0-draft.6",
+      "schemaVersion": "3.0",
       "coverage": "complete",
       "scope": "current_request",
       "intents": [
@@ -106,7 +106,7 @@
     }
   },
   "result": {
-    "schemaVersion": "2.0-draft.6",
+    "schemaVersion": "3.0",
     "input": "Withdraw registration and its parallel relationship. Keep sign-in, change the instructions to English, and keep everything else.",
     "status": "complete",
     "turn": {
@@ -175,10 +175,11 @@
           "effect": "applied"
         }
       ],
-      "facts": {}
+      "facts": {},
+      "clarificationResults": []
     },
     "effective": {
-      "schemaVersion": "2.0-draft.6",
+      "schemaVersion": "3.0",
       "coverage": "complete",
       "scope": "provided_materials",
       "intents": [

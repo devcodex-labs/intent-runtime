@@ -96,3 +96,7 @@ intent-runtime doctor --host codex
 | HOST_REQUEST_NOT_FOUND | 是否换session/重启；重新prepare并传完整材料 |
 
 诊断不调用模型。更新、修复、移除、dry-run、全部命令选项和退出码见[Codex安装维护](/zh/operations/codex)。
+
+### 直接完成的答复
+
+显式提交结构化答复时，prepare 可能直接返回 local_result。读取 result 后结束 MCP 交接。生成候选、accept 或 cancel 使用 model_task 提供的租约。局部收据记录一项答复的处理结果。

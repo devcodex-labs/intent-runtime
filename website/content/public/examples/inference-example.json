@@ -11,7 +11,7 @@
     }
   },
   "result": {
-    "schemaVersion": "2.0-draft.6",
+    "schemaVersion": "3.0",
     "input": "分析这个服务，可能是订单服务，但我还没确认",
     "status": "partial",
     "turn": {
@@ -37,10 +37,11 @@
           "effect": "applied"
         }
       ],
-      "facts": {}
+      "facts": {},
+      "clarificationResults": []
     },
     "effective": {
-      "schemaVersion": "2.0-draft.6",
+      "schemaVersion": "3.0",
       "coverage": "partial",
       "scope": "current_request",
       "intents": [

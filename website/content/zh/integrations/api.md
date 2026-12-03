@@ -188,3 +188,7 @@ node out/custom-executor.js
 INTENT_GATEWAY_URL 填**完整调用地址**，例如 `https://gateway.example.com/v1/chat/completions`；该示例使用 fetch(url)，不会自动追加路径。项目 package.json 需有 `"type":"module"`。示例将 signal 传给本地 fetch，并限制响应大小；远端服务的取消机制按你已有协议处理。自行适配时保持候选输出格式，勿把业务执行混入识别调用。
 
 </details>
+
+### 澄清请求
+
+OpenAI 两种协议共用当前候选 Schema。strict 传输要求的可省略候选字段使用 null 表示缺省。业务值的显式 null 仍编码在 valueJson。文本识别调用已配置的供应商一次。Intent.parse 在本地结算仅含结构化答复的请求，零 API 调用。

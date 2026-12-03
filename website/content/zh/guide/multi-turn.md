@@ -16,7 +16,7 @@
 | 上轮澄清、候选、未确认推断 | context，按需带相关issues/inferences及原文 |
 | 当前消息 | input，原样传入，不先摘要 |
 
-baseline不是完整记忆：不包含全部事实、候选、问题或原始消息。它的schemaVersion必须为2.0-draft.6；自己的业务状态不符合快照类型时放Context。
+baseline不是完整记忆：不包含全部事实、候选、问题或原始消息。它的schemaVersion必须为3.0；自己的业务状态不符合快照类型时放Context。
 
 ## 三轮修改与旧值失效
 
@@ -117,3 +117,7 @@ async function answerQuestion(intent, previous, answer) {
 ## 并发返回顺序
 
 schemaVersion是结果格式版本，不是请求序号。应用可串行处理同一会话；并发时用自己的revision防止旧结果覆盖新意愿。被忽略的旧响应不意味着可以丢消息：新请求应带全部相关变更，或按最新状态顺序重算未处理消息。Runtime不增加业务状态库或授权判断。
+
+### 跨轮保留绑定
+
+以调用方的 (scopeRef, ref, revision) 保存精确目标、原因、答复形式和选项。材料变化时更新 revision。下一轮同时传入绑定和答复。effective 可作为 baseline，问题历史单独保存。语义修订需提供本轮真实文本。

@@ -16,7 +16,7 @@ async function endpoint(handler: (q: IncomingMessage, s: ServerResponse) => void
 const request = (signal = new AbortController().signal): ModelRequest => ({instructions: 'Only structure supplied material', input: {language: 'en', request: {input: 'query order 000123'}}, outputSchema: CANDIDATE_SCHEMA, signal});
 // These transport fixtures explicitly supply the provider's required SourceRef quote.
 function wireText(value = draft(['n1'])): string {
-  return JSON.stringify({...value, nodes: value.nodes.map(n => ({...n, sources: n.sources.map(s => ({...s, quote: s.quote ?? null}))})), changes: value.changes.map(c => ({...c, sources: c.sources.map(s => ({...s, quote: s.quote ?? null}))})), observations: value.observations.map(o => ({...o, sources: o.sources.map(s => ({...s, quote: s.quote ?? null}))}))});
+  return JSON.stringify({...value, answers: value.answers ?? null, nodes: value.nodes.map(n => ({...n, sources: n.sources.map(s => ({...s, quote: s.quote ?? null}))})), changes: value.changes.map(c => ({...c, sources: c.sources.map(s => ({...s, quote: s.quote ?? null}))})), observations: value.observations.map(o => ({...o, sources: o.sources.map(s => ({...s, quote: s.quote ?? null}))}))});
 }
 const reply = (text = wireText()) => JSON.stringify({status: 'completed', output: [{type: 'message', role: 'assistant', content: [{type: 'output_text', text}]}]});
 

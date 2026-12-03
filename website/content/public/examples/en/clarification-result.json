@@ -1,5 +1,5 @@
 {
-  "schemaVersion": "2.0-draft.6",
+  "schemaVersion": "3.0",
   "input": "Adopt the third proposal, but the proposal list is not supplied. Do not modify code yet.",
   "status": "partial",
   "turn": {
@@ -40,10 +40,11 @@
         "effect": "applied"
       }
     ],
-    "facts": {}
+    "facts": {},
+    "clarificationResults": []
   },
   "effective": {
-    "schemaVersion": "2.0-draft.6",
+    "schemaVersion": "3.0",
     "coverage": "partial",
     "scope": "current_request",
     "intents": [
@@ -108,7 +109,16 @@
         {
           "question": "Please provide the content of the third proposal."
         }
-      ]
+      ],
+      "clarification": {
+        "target": {
+          "kind": "reference",
+          "intentId": "intent-10",
+          "referenceId": "reference-1"
+        },
+        "basis": "proposed",
+        "questionIndex": 0
+      }
     }
   ],
   "inferences": []

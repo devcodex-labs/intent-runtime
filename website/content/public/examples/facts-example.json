@@ -20,7 +20,7 @@
     ]
   },
   "result": {
-    "schemaVersion": "2.0-draft.6",
+    "schemaVersion": "3.0",
     "input": "订单编号是000123。",
     "status": "complete",
     "turn": {
@@ -30,10 +30,11 @@
       "changes": [],
       "facts": {
         "orderId": "000123"
-      }
+      },
+      "clarificationResults": []
     },
     "effective": {
-      "schemaVersion": "2.0-draft.6",
+      "schemaVersion": "3.0",
       "coverage": "complete",
       "scope": "current_request",
       "intents": [],

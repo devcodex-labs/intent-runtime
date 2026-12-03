@@ -32,7 +32,7 @@ parentPort!.on('message', (task: ValidationTask | SettlementTask) => {
       const reply: ValidationReply = {local, values: [], issues: [], used: budget.used, expressions: [], inputPaths: []};
       parentPort!.postMessage({reply, used: budget.used}); return;
     }
-    const checked = checkFields(task.draft, task.materials, schema, extension, task.selection, task.extensions, validator, budget, task.maxBytes, task.maxDepth, task.clarification, task.answerValues);
+    const checked = checkFields(task.draft, task.materials, schema, extension, task.selection, task.extensions, validator, budget, task.maxBytes, task.maxDepth, task.answerValues);
     const expressions = checkExpressions(task.draft, task.materials, schema, contracts, task.maxBytes, task.maxDepth);
     const reply: ValidationReply = {...checked, ...expressions, used: budget.used}; parentPort!.postMessage({reply});
   } catch (cause) {

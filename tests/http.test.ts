@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Client, StreamableHTTPClientTransport} from '@modelcontextprotocol/client';
 import {startHttp} from '../src/mcp/http.js';
-import {draft, observation} from './helpers.js';
-import type {HostTask} from '../src/mcp/index.js';
+import {draft, localOrderAnswer, observation} from './helpers.js';
+import type {HostPrepareResult, HostTask} from '../src/mcp/index.js';
 import {request} from 'node:http';
 import {publicOrigin} from '../src/mcp/http-origin.js';
 
@@ -25,6 +25,24 @@ for (const mode of ['host', 'executor'] as const) test('HTTP SDK routes complete
     const task = first.structuredContent as unknown as HostTask;
     const result = mode === 'executor' ? first : await client.callTool({name: 'orders_intent_runtime_accept', arguments: {requestId: task.requestId, submissionToken: task.submissionToken, candidateText: JSON.stringify(d)}});
     assert.equal(result.isError, false); assert.equal((result.structuredContent as any).effective.intents[0].inputs.orderId, '000123');
+    assert.equal(calls, mode === 'host' ? 0 : 1);
+    const local = await client.callTool({name: expected[0]!, arguments: localOrderAnswer()});
+    assert.equal(local.isError, false);
+    const envelope = local.structuredContent as unknown as HostPrepareResult;
+    if (mode === 'host') {
+      assert.equal(envelope.kind, 'local_result');
+      assert.deepEqual(Object.keys(envelope).sort(), ['kind', 'result']);
+    }
+    const settled = envelope.kind === 'local_result' ? envelope.result : local.structuredContent as any;
+    assert.equal(Object.hasOwn(settled, 'input'), false);
+    assert.equal(Object.hasOwn(settled.turn, 'normalizedInput'), false);
+    assert.deepEqual(settled.turn.changes, []);
+    assert.equal(settled.turn.facts.orderId, '000123');
+    assert.equal(settled.turn.clarificationResults[0].status, 'resolved');
+    assert.equal(settled.diagnostics.modelCallCount, 0);
+    assert.equal(calls, mode === 'host' ? 0 : 1);
+    const bad = await client.callTool({name: expected[0]!, arguments: {...localOrderAnswer(), input: ' '}});
+    assert.equal(bad.isError, true);
     assert.equal(calls, mode === 'host' ? 0 : 1);
     if (mode === 'host') {
       const pending = await client.callTool({name: expected[0]!, arguments: {input: 'stop'}});

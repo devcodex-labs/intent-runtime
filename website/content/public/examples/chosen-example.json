@@ -7,7 +7,7 @@
   "request": {
     "input": "选第二个，其他要求不变",
     "baseline": {
-      "schemaVersion": "2.0-draft.6",
+      "schemaVersion": "3.0",
       "coverage": "partial",
       "scope": "current_request",
       "intents": [
@@ -84,13 +84,25 @@
                 "email"
               ]
             }
-          ]
+          ],
+          "clarification": {
+            "target": {
+              "kind": "proposedValue",
+              "owner": {
+                "kind": "intent",
+                "id": "intent-11"
+              },
+              "label": "登录方式"
+            },
+            "basis": "proposed",
+            "questionIndex": 0
+          }
         }
       ]
     }
   },
   "result": {
-    "schemaVersion": "2.0-draft.6",
+    "schemaVersion": "3.0",
     "input": "选第二个，其他要求不变",
     "status": "complete",
     "turn": {
@@ -116,10 +128,11 @@
           "effect": "applied"
         }
       ],
-      "facts": {}
+      "facts": {},
+      "clarificationResults": []
     },
     "effective": {
-      "schemaVersion": "2.0-draft.6",
+      "schemaVersion": "3.0",
       "coverage": "complete",
       "scope": "provided_materials",
       "intents": [

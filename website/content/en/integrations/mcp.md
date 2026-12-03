@@ -233,3 +233,7 @@ Keep your SDK, transport, and tools; start with the [four integration points](/i
 ## Parameter and protocol reference
 
 See [Adapter API](/api/mcp#adapter-api), [tool input](/api/mcp#intent_runtime_parse), [envelopes](/api/mcp#success-and-error-envelopes), [protocols](/api/mcp#protocols-and-remote-calls), and [complete replies](/api/mcp#complete-executor-reply).
+
+### Structured replies
+
+Send the Native clarification request to executor parse or host prepare and omit input. Executor returns the local IntentResult. Host returns {kind: 'local_result', result} without a lease. For text, host prepare returns a model task for accept. Both shapes use the same CLI configuration and tool names.

@@ -7,7 +7,7 @@
   "request": {
     "input": "撤回注册和对应并行关系，登录保留，说明文档改英文，其他不变",
     "baseline": {
-      "schemaVersion": "2.0-draft.6",
+      "schemaVersion": "3.0",
       "coverage": "complete",
       "scope": "current_request",
       "intents": [
@@ -106,7 +106,7 @@
     }
   },
   "result": {
-    "schemaVersion": "2.0-draft.6",
+    "schemaVersion": "3.0",
     "input": "撤回注册和对应并行关系，登录保留，说明文档改英文，其他不变",
     "status": "complete",
     "turn": {
@@ -175,10 +175,11 @@
           "effect": "applied"
         }
       ],
-      "facts": {}
+      "facts": {},
+      "clarificationResults": []
     },
     "effective": {
-      "schemaVersion": "2.0-draft.6",
+      "schemaVersion": "3.0",
       "coverage": "complete",
       "scope": "provided_materials",
       "intents": [

@@ -197,3 +197,7 @@ node out/custom-executor-en.js
 INTENT_GATEWAY_URL is the **complete endpoint**, for example https://gateway.example.com/v1/chat/completions. This example calls fetch(url) and does not append a path. Set "type":"module" in package.json. It forwards signal to local fetch and bounds responses; remote cancellation follows your provider protocol. Preserve the candidate format and keep business execution outside recognition.
 
 </details>
+
+### Clarification requests
+
+Both OpenAI protocols use the current candidate schema. Strict wire schemas represent omitted optional candidate fields with null where required. An explicit business null stays encoded inside valueJson. Text recognition uses one request to the configured provider. Intent.parse settles structured-only replies locally with zero API requests.

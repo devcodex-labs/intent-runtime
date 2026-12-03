@@ -10,7 +10,7 @@ Applications require **Node.js ≥20, npm, and ESM**. Both **JavaScript and Type
 
 ## Choose where to install
 
-This documentation describes **Intent Runtime V2**.
+This documentation describes **Intent Runtime**.
 
 | Your goal | Install into | Next step |
 |---|---|---|

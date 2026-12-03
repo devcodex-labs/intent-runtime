@@ -132,7 +132,7 @@ test('SC-26 default Context budget includes JSON encoding at exactly 1048576 byt
 });
 
 test('SC-26 default baseline budget admits a full valid snapshot and rejects one extra byte', async () => {
-  const skeleton: EffectiveIntentSnapshot = {schemaVersion: '2.0-draft.6', coverage: 'partial', scope: 'provided_materials', intents: [], constraints: [], unresolved: [''], relations: []};
+  const skeleton: EffectiveIntentSnapshot = {schemaVersion: '3.0', coverage: 'partial', scope: 'provided_materials', intents: [], constraints: [], unresolved: [''], relations: []};
   const remaining = 1048576 - bytes(skeleton);
   const baseline = {...skeleton, unresolved: ['a'.repeat(remaining)]}; assert.equal(bytes(baseline), 1048576);
   const {intent, calls} = refusal();
@@ -152,7 +152,7 @@ for (const key of ['schema', 'extensionSchema'] as const) test('SC-26 actual 262
 
 test('SC-28 full default combined material budget is measured before model generation', async () => {
   const context = padded({}, 'padding', 1048576);
-  const skeleton: EffectiveIntentSnapshot = {schemaVersion: '2.0-draft.6', coverage: 'partial', scope: 'provided_materials', intents: [], constraints: [], unresolved: [''], relations: []};
+  const skeleton: EffectiveIntentSnapshot = {schemaVersion: '3.0', coverage: 'partial', scope: 'provided_materials', intents: [], constraints: [], unresolved: [''], relations: []};
   const baseline = {...skeleton, unresolved: ['a'.repeat(1048576 - bytes(skeleton))]};
   const request: IntentParseRequest = {input: 'current request', context, baseline};
   const material = {language: 'en', semantics: {description: ''}, request: {...request, fields: [], output: {suggestions: false, evidence: false, diagnostics: false, extensions: false}}};

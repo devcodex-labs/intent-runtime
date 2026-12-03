@@ -143,8 +143,8 @@ for (const [outcome, expected] of [['refusal', 'MODEL_REFUSED'], ['incomplete', 
   const intent = new Intent({executor: {id: 'failure', async generate() {return {outcome};}}}); try {await assert.rejects(intent.parse({input: 'test'}), {code: expected});} finally {await intent.dispose();}
 });
 test('Duplicate JSON keys and full Result instead of candidate are rejected', async () => {
-  let text = '{"version":"candidate-2","version":"candidate-2"}'; const intent = new Intent({executor: {id: 'bad', async generate() {return {outcome: 'complete', text};}}});
-  try {await assert.rejects(intent.parse({input: 'test'}), {code: 'MODEL_OUTPUT_INVALID'}); text = JSON.stringify({schemaVersion: '2.0-draft.6', effective: {}}); await assert.rejects(intent.parse({input: 'test'}), {code: 'MODEL_OUTPUT_INVALID'});} finally {await intent.dispose();}
+  let text = '{"version":"candidate-3","version":"candidate-3"}'; const intent = new Intent({executor: {id: 'bad', async generate() {return {outcome: 'complete', text};}}});
+  try {await assert.rejects(intent.parse({input: 'test'}), {code: 'MODEL_OUTPUT_INVALID'}); text = JSON.stringify({schemaVersion: '3.0', effective: {}}); await assert.rejects(intent.parse({input: 'test'}), {code: 'MODEL_OUTPUT_INVALID'});} finally {await intent.dispose();}
 });
 test('Error serialization excludes cause and user-controlled messages', () => {const e = new IntentError('INTERNAL_PROCESSING_FAILED', {cause: new Error('SECRET')}); assert.equal(Object.keys(e).includes('cause'), false); assert.equal(JSON.stringify(e).includes('SECRET'), false); assert.equal(JSON.stringify(e).includes('stack'), false); assert.equal(INTENT_RESULT_SCHEMA.$schema, 'http://json-schema.org/draft-07/schema#');});
 test('Early saturated byte admission never reports a fabricated full observed size', () => {

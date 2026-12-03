@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Intent, type IntentResult } from '../src/index.js';
-import { createIntentMcpAdapter, type HostTask, type IntentMcpSession, type IntentMcpToolResult } from '../src/mcp/index.js';
-import { draft, observation, controlled, src } from './helpers.js';
+import { Worker } from 'node:worker_threads';
+import { setTimeout as delay } from 'node:timers/promises';
+import { Intent, INTENT_REQUEST_SCHEMA, INTENT_RESULT_SCHEMA, type IntentResult } from '../src/index.js';
+import { createIntentMcpAdapter, type HostPrepareResult, type HostTask, type IntentMcpSession, type IntentMcpToolResult } from '../src/mcp/index.js';
+import { draft, localOrderAnswer, observation, controlled, src } from './helpers.js';
 import { ContractValidator } from '../src/internal/contracts.js';
 
 const payload = <T>(r: IntentMcpToolResult | undefined): T => {assert(r); assert.equal(r.isError, false, r.content[0]?.text); assert.deepEqual(r.structuredContent, JSON.parse(r.content[0]!.text)); return r.structuredContent as unknown as T;};
@@ -211,4 +213,95 @@ test('MCP selection and configuration are exact, with no guessed default instanc
 test('MCP rejects empty, reserved, unsafe and disposed instances without discovery', async () => {
   const intent = new Intent({});
   try {assert.throws(() => createIntentMcpAdapter({instances: {main: intent}}), {code: 'EXECUTOR_NOT_CONFIGURED'}); for (const name of ['constructor', 'x/y']) assert.throws(() => createIntentMcpAdapter({mode: 'host', instances: {[name]: intent}}), {code: 'CONFIG_INVALID'}); assert.throws(() => createIntentMcpAdapter({mode: 'host', instances: {}}), {code: 'CONFIG_INVALID'}); await intent.dispose(); assert.throws(() => createIntentMcpAdapter({mode: 'host', instances: {main: intent}}), {code: 'INSTANCE_DISPOSED'});} finally {await intent.dispose();}
+});
+
+
+test('Current generated request, result and host prepare agree on both branches', async t => {
+  const validator = new ContractValidator();
+  const sdk = new Intent({schema: {type: 'object', properties: {orderId: {type: 'string'}}}});
+  const adapter = createIntentMcpAdapter({mode: 'host', instances: {orders: sdk}});
+  t.after(async () => {validator.close(); await adapter.close(); await sdk.dispose();});
+  const session = adapter.connect({protocolVersion: '2026-07-28'});
+  const request = localOrderAnswer();
+  assert(validator.valid(INTENT_REQUEST_SCHEMA, request));
+  assert(validator.valid(INTENT_REQUEST_SCHEMA, {input: 'Query', context: {arbitrary: {data: [1, null]}}}));
+  assert(validator.valid(adapter.tools[0]!.inputSchema, {...request, instance: 'orders'}));
+  for (const invalid of [{}, {...request, input: ' '}, {...request, input: null}, {...request, clarification: {...request.clarification, responses: []}},
+    {...request, clarification: {...request.clarification, responses: [{kind: 'input', ref: 'record', revision: 1}]}},
+    {...request, clarification: {...request.clarification, scopeRef: ''}},
+    {...request, clarification: {...request.clarification, responses: [{kind: 'value', ref: 'record', revision: 0, value: '000123'}]}},
+    {...request, clarification: {...request.clarification, bindings: [{...request.clarification.bindings[0], revision: 1.5}]}}]) {
+    assert(!validator.valid(INTENT_REQUEST_SCHEMA, invalid));
+    assert(!validator.valid(adapter.tools[0]!.inputSchema, invalid));
+    assert.equal(errorCode(await session.callTool('intent_runtime_prepare', invalid)), 'INPUT_INVALID');
+  }
+  assert(!validator.valid(adapter.tools[0]!.inputSchema, {...request, instance: 'foreign'}));
+  const local = payload<HostPrepareResult>(await session.callTool('intent_runtime_prepare', request));
+  assert.equal(local.kind, 'local_result'); if (local.kind !== 'local_result') return;
+  assert(validator.valid(adapter.tools[0]!.outputSchema, local));
+  assert(validator.valid(INTENT_RESULT_SCHEMA, local.result));
+  assert(!validator.valid(INTENT_RESULT_SCHEMA, {...local.result, input: ''}));
+  assert(!validator.valid(INTENT_RESULT_SCHEMA, {...local.result, turn: {...local.result.turn, normalizedInput: ''}}));
+  assert(!validator.valid(adapter.tools[1]!.outputSchema, local.result));
+  assert.equal(local.result.turn.clarificationResults[0]?.fieldEffect?.valuePointer, '/turn/facts/orderId');
+  assert.equal(errorCode(await session.callTool('intent_runtime_cancel', {requestId: 'record'})), 'HOST_REQUEST_NOT_FOUND');
+  const text = await prepare(session);
+  assert(validator.valid(adapter.tools[0]!.outputSchema, text));
+});
+
+for (const stop of ['abort', 'session', 'adapter'] as const) test('Host local Worker keeps its physical slot until termination after ' + stop, async t => {
+  const sdk = new Intent({schema: {type: 'object', properties: {orderId: {type: 'string'}}},
+    limits: {maxConcurrentParses: 1}});
+  const adapter = createIntentMcpAdapter({mode: 'host', instances: {main: sdk}});
+  const s = adapter.connect({protocolVersion: '2026-07-28'}), control = new AbortController();
+  let release!: () => void;
+  const barrier = new Promise<void>(resolve => {release = resolve;});
+  t.after(async () => {release(); await adapter.close(); await sdk.dispose();});
+  let posted!: () => void;
+  const started = new Promise<void>(resolve => {posted = resolve;});
+  const realPost = Worker.prototype.postMessage, realTerminate = Worker.prototype.terminate;
+  t.mock.method(Worker.prototype, 'postMessage', function (this: Worker, ...args: Parameters<typeof realPost>) {
+    realPost.apply(this, args); posted();
+  });
+  const stopped = t.mock.method(Worker.prototype, 'terminate', async function (this: Worker, ...args: Parameters<typeof realTerminate>) {
+    const result = realTerminate.apply(this, args);
+    await barrier;
+    return result;
+  });
+  const request = localOrderAnswer();
+  const pending = s.callTool('intent_runtime_prepare', request, {signal: control.signal});
+  await started;
+  if (stop === 'abort') control.abort();
+  else if (stop === 'session') await s.close();
+  else await adapter.close();
+  assert.equal(errorCode(await pending), 'REQUEST_ABORTED');
+  assert.equal(stopped.mock.callCount(), 1);
+  await assert.rejects(sdk.parse(request), {code: 'RESOURCE_LIMIT'});
+  release(); stopped.mock.restore();
+  let recovered;
+  for (let retry = 0; retry < 20 && !recovered; retry++) {
+    try {recovered = await sdk.parse(request);}
+    catch (cause) {assert.equal((cause as {code: string}).code, 'RESOURCE_LIMIT'); await delay(25);}
+  }
+  assert.equal(recovered?.turn.facts.orderId, '000123');
+});
+
+
+test('Host local output charges its transport result against the shared output limit', async t => {
+  const schema = {type: 'object' as const, properties: {orderId: {type: 'string' as const}}};
+  const {output: _output, ...request} = localOrderAnswer();
+  const native = new Intent({schema});
+  t.after(() => native.dispose());
+  const result = await native.parse(request);
+  const maxOutputBytes = Buffer.byteLength(JSON.stringify(result));
+  const sdk = new Intent({schema, limits: {maxOutputBytes, maxConcurrentParses: 1}});
+  const adapter = createIntentMcpAdapter({mode: 'host', instances: {main: sdk}});
+  t.after(async () => {await adapter.close(); await sdk.dispose();});
+  const s = adapter.connect({protocolVersion: '2026-07-28'});
+  const reply = await s.callTool('intent_runtime_prepare', request);
+  assert.equal(errorCode(reply), 'RESOURCE_LIMIT');
+  const {error} = JSON.parse(reply!.content[0]!.text);
+  assert.equal(error.stage, 'output');
+  assert.equal(error.details.limit, 'maxOutputBytes');
+  assert.deepEqual(await sdk.parse(request), result);
 });

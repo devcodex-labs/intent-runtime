@@ -5,10 +5,11 @@ import { cloneJson, decodeJson, measure, equalJson } from '../internal/json.js';
 import { resolve, tokens } from '../internal/pointer.js';
 import { sourceValue } from '../internal/source.js';
 import type { CandidateDraft, CheckedField, CheckedIssue, Locator } from '../model/candidate.js';
-import type { BoundIntentResult, ClarificationDraft, VerifiedBinding } from '../contracts/clarification.js';
+import { INTENT_CONTRACT_VERSION, type TextIntentResult } from '../contracts/public.js';
+import type { VerifiedBinding } from './bindings.js';
 import { attachClarifications } from './clarification.js';
 
-export function assemble(draft: CandidateDraft, materials: Record<string, unknown>, fields: CheckedField[], fieldIssues: CheckedIssue[], flags: Required<import('../contracts/public.js').IntentOutputOptions>, options: {expressions: Map<string, StructuredExpression>; inputPaths: Set<string>; maxBytes: number; maxDepth: number; clarificationBindings?: readonly VerifiedBinding[]}): BoundIntentResult {
+export function assemble(draft: CandidateDraft, materials: Record<string, unknown>, fields: CheckedField[], fieldIssues: CheckedIssue[], flags: Required<import('../contracts/public.js').IntentOutputOptions>, options: {expressions: Map<string, StructuredExpression>; inputPaths: Set<string>; maxBytes: number; maxDepth: number; clarificationBindings: readonly VerifiedBinding[]}): TextIntentResult {
   // Safe candidate locations, without source contents. Run at the assembly
   // boundary so all business checks already used still count for correction.
   let usedProvidedMaterials = false;
@@ -120,7 +121,7 @@ export function assemble(draft: CandidateDraft, materials: Record<string, unknow
     source(r.sources); if (r.kind === 'conditional' && !r.condition) violation('/relations', 'STRUCTURE');
     const value: IntentRelation = {id: id('relation', r.key), fromId: id('intent', r.fromKey), toId: id('intent', r.toKey), kind: r.kind, ...(r.kind === 'conditional' ? {condition: r.condition!} : {})}; objects.set('relation:' + r.key, value); return value;
   });
-  const result: BoundIntentResult = {schemaVersion: '2.0-draft.6', input: materials.input as string, status: 'complete', turn: {kind: draft.kind, normalizedInput: draft.normalizedInput, intentIds: [...new Set(draft.relatedKeys.map((k, i) => nodes.has(k) ? id('intent', k, '/relatedKeys/' + i) : violation('/relatedKeys/' + i, 'REFERENCE_NOT_FOUND')))], changes: [], facts: {}}, effective: {schemaVersion: '2.0-draft.6', coverage: draft.historyCoverage, scope: draft.usedHistory ? 'provided_materials' : 'current_request', intents: roots, constraints, relations, unresolved: []}, fieldResults: [], issues: [], inferences: []};
+  const result: TextIntentResult = {schemaVersion: INTENT_CONTRACT_VERSION, input: materials.input as string, status: 'complete', turn: {kind: draft.kind, normalizedInput: draft.normalizedInput, intentIds: [...new Set(draft.relatedKeys.map((k, i) => nodes.has(k) ? id('intent', k, '/relatedKeys/' + i) : violation('/relatedKeys/' + i, 'REFERENCE_NOT_FOUND')))], changes: [], facts: {}, clarificationResults: []}, effective: {schemaVersion: INTENT_CONTRACT_VERSION, coverage: draft.historyCoverage, scope: draft.usedHistory ? 'provided_materials' : 'current_request', intents: roots, constraints, relations, unresolved: []}, fieldResults: [], issues: [], inferences: []};
   const admit = () => measure(result, {maxBytes: options.maxBytes, maxDepth: options.maxDepth, limit: 'maxOutputBytes', stage: 'output'});
   for (const f of fields) {
     const owner = f.ownerKey === null ? null : nodes.get(f.ownerKey) ?? violation('', 'FIELD_OWNERSHIP');
@@ -196,7 +197,7 @@ export function assemble(draft: CandidateDraft, materials: Record<string, unknow
     if (aliases.has(key)) violation('/issues', 'DUPLICATE_ID'); aliases.set(key, f.issue.id);
   }
   const modelIssues = new Map<string, IntentResult['issues'][number]>();
-  const questionOffsets = options.clarificationBindings && new Map<string, number>();
+  const questionOffsets = new Map<string, number>();
   for (const [index, q] of draft.issues.entries()) {
     if (issueIds.has(q.key)) violation('/issues/' + index + '/key', 'DUPLICATE_ID');
     const mergedId = aliases.get(q.key), optionIds = new Map<string, string>();
@@ -207,11 +208,11 @@ export function assemble(draft: CandidateDraft, materials: Record<string, unknow
       optionIds.set(candidate.key, mergedId ? 'candidate-' + randomUUID() : candidate.key);
     }
     const base = '/issues/' + index;
-    const owner = q.ownerKey ? id('intent', q.ownerKey, questionOffsets ? base + '/ownerKey' : '') : undefined;
+    const owner = q.ownerKey ? id('intent', q.ownerKey, base + '/ownerKey') : undefined;
     const sources = source(q.sources);
     const candidates = q.candidates.map((candidate, candidateIndex) => ({
       id: optionIds.get(candidate.key)!, description: candidate.description, sourceRefs: source(candidate.sources),
-      ...(candidate.intentKey ? {intentId: id('intent', candidate.intentKey, questionOffsets ? base + '/candidates/' + candidateIndex + '/intentKey' : '')} : {}),
+      ...(candidate.intentKey ? {intentId: id('intent', candidate.intentKey, base + '/candidates/' + candidateIndex + '/intentKey')} : {}),
     }));
     const questions = q.questions.map((question, questionIndex) => ({question: question.question, ...(question.optionKeys.length ? {
       optionIds: question.optionKeys.map((key, optionIndex) => optionIds.get(key) ?? violation(base + '/questions/' + questionIndex + '/optionKeys/' + optionIndex, 'REFERENCE_NOT_FOUND')),
@@ -222,7 +223,7 @@ export function assemble(draft: CandidateDraft, materials: Record<string, unknow
       ...(sources.length ? {sourceRefs: sources} : {}), ...(candidates.length ? {candidates} : {}), ...(questions.length ? {questions} : {}),
     };
     issueIds.set(q.key, issue.id); modelIssues.set(q.key, issue);
-    questionOffsets?.set(q.key, 0);
+    questionOffsets.set(q.key, 0);
     if (!mergedId) result.issues.push(issue);
   }
   for (const [index, change] of result.turn.changes.entries()) if (change.effect === 'unresolved' && !result.issues.some(issue => issue.category !== 'data' && (issue.message === change.description || change.target.kind === 'intent' && issue.intentId === change.target.id && ['ambiguity', 'missing', 'conflict'].includes(issue.category)))) {
@@ -232,7 +233,7 @@ export function assemble(draft: CandidateDraft, materials: Record<string, unknow
     const issue = {...f.issue, ...(f.ownerKey ? {intentId: id('intent', f.ownerKey)} : {})};
     for (const key of f.modelKeys ?? []) {
       const model = modelIssues.get(key) ?? violation('/issues', 'REFERENCE_NOT_FOUND');
-      questionOffsets?.set(key, issue.questions?.length ?? 0);
+      questionOffsets.set(key, issue.questions?.length ?? 0);
       if (model.sourceRefs?.length) issue.sourceRefs = [...issue.sourceRefs ?? [], ...model.sourceRefs];
       if (model.candidates?.length) issue.candidates = [...issue.candidates ?? [], ...model.candidates];
       if (model.questions?.length) issue.questions = [...issue.questions ?? [], ...model.questions];
@@ -288,15 +289,12 @@ export function assemble(draft: CandidateDraft, materials: Record<string, unknow
   if (draft.kind === 'unclear' || currentProblems.length || draft.changes.some(c => c.effect === 'unresolved') || draft.relatedKeys.some(k => nodes.get(k)!.understanding !== 'clear')) result.status = 'partial';
   result.effective.unresolved = semantic.map(q => q.message);
   if (semantic.length) result.effective.coverage = 'partial';
-  if (options.clarificationBindings) {
-    const selections = new Map([...modelIssues].map(([key, issue]) => [key, {issue, questionOffset: questionOffsets!.get(key)!}]));
-    // The private candidate schema has already checked the issue extensions.
-    attachClarifications(result, draft as ClarificationDraft, selections, {
-      nodes,
-      constraint: key => objects.get('constraint:' + key) as IntentConstraint | undefined,
-      reference: (ownerKey, key) => references.get(JSON.stringify([ownerKey, key])),
-    }, fieldIssues, options.clarificationBindings);
-  }
+  const selections = new Map([...modelIssues].map(([key, issue]) => [key, {issue, questionOffset: questionOffsets.get(key)!}]));
+  attachClarifications(result, draft, selections, {
+    nodes,
+    constraint: key => objects.get('constraint:' + key) as IntentConstraint | undefined,
+    reference: (ownerKey, key) => references.get(JSON.stringify([ownerKey, key])),
+  }, fieldIssues, options.clarificationBindings);
   admit();
   return result;
 }

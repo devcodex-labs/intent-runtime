@@ -1,7 +1,8 @@
 import { Worker } from 'node:worker_threads';
 import { IntentError } from '../contracts/errors.js';
 import type { IntentErrorCode, IntentErrorStage } from '../contracts/public.js';
-import type { AnswerFieldEvidence, FieldLocation } from '../contracts/clarification.js';
+import type { FieldLocation } from '../contracts/public.js';
+import type { AnswerFieldEvidence } from '../model/candidate.js';
 import type { LocalScope, LocalScopeResult } from './settlement.js';
 export interface ValidationTask {
   draft: import('../model/candidate.js').CandidateDraft;
@@ -9,7 +10,6 @@ export interface ValidationTask {
   schema?: import('../contracts/public.js').JsonObject;
   extension?: import('../contracts/public.js').JsonObject;
   selection: string[]; extensions: boolean; maxBytes: number; maxSchemaBytes: number; maxDepth: number; maxChecks: number; used: number;
-  clarification?: true;
   answerValues?: AnswerFieldEvidence[];
 }
 export type CoordinateCheck = {location: FieldLocation; path: string};

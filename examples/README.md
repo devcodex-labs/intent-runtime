@@ -22,3 +22,7 @@ JavaScript may use .js in an ESM project or standalone .mjs. CLI configuration s
 TypeScript examples compile in a project with type=module. Supply INTENT_GATEWAY_URL/INTENT_MODEL/INTENT_API_KEY through your application environment. Type checking does not prove a gateway accepts the candidate Schema or understands your inputs correctly.
 
 For remote HTTP, declare `--public-origin https://mcp.example.com`; wildcard binds 0.0.0.0/:: require it. See [HTTP deployment](https://devcodex-labs.github.io/intent-runtime/integrations/mcp.html#remote-addresses-and-https-proxies) for TLS, authentication, and Host/Origin-preserving proxies.
+
+## Structured replies
+
+[English](local-answer-en.ts) and [简体中文](local-answer.ts) validate a caller-bound root fact locally. Both examples run without a provider or MCP lease.

@@ -20,7 +20,7 @@ Each recognition uses only the material supplied with that call. An Intent insta
 | Previous questions, candidates, or unconfirmed inferences | Relevant issues/inferences and original text in context |
 | The current message | input, unchanged rather than pre-summarized |
 
-baseline is not complete memory: it omits some facts, candidates, issues, and original messages. Its schemaVersion must be 2.0-draft.6. Put application state that does not match the snapshot type into context.
+baseline is not complete memory: it omits some facts, candidates, issues, and original messages. Its schemaVersion must be 3.0. Put application state that does not match the snapshot type into context.
 
 <span id="三轮修改与旧值失效" aria-hidden="true"></span>
 
@@ -137,3 +137,7 @@ Default timeoutMs=0 adds no recognition deadline. It is not a business session e
 ## Concurrent responses
 
 schemaVersion identifies the result format, not request order. Serialize one conversation or use your own revision to prevent stale results from overwriting newer intent. Ignoring an old response does not justify dropping its message: include all relevant changes in the newer request, or reprocess pending messages in order. Runtime adds neither a business state database nor authorization.
+
+### Carry the binding forward
+
+Store the exact target, reason, form and options under the caller-owned (scopeRef, ref, revision). Advance the revision when those materials change. Pass the binding with the response. Reuse effective as the baseline and store question history separately. Use real current text for semantic amendments.

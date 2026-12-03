@@ -232,7 +232,7 @@ test('Ambiguous delivery action retains its precise deadline without adopting a 
   const d = draft(); d.nodes[0]!.target = null; d.nodes[0]!.action = null; d.nodes[0]!.understanding = 'ambiguous';
   d.nodes[0]!.goal = '说明最迟2027-01-09T08:15:00-05:00交付，偏移不可省略';
   d.constraints = [{key: 'deadline', priorRef: null, ownerKey: 'a', scope: 'intent', referenceKey: null, kind: 'requirement', text: '最迟2027-01-09T08:15:00-05:00，保留偏移', expressionJson: null, sources: [src]}];
-  d.issues = [{key: 'reading', ownerKey: 'a', fieldTarget: null, code: 'AMBIGUOUS_REFERENCE', category: 'ambiguity', message: '说明是待交付文档还是解释交付时间的动作？', sources: [src], candidates: [{key: 'document', intentKey: null, description: '交付说明文档', sources: [src]}, {key: 'explain', intentKey: null, description: '解释交付期限', sources: [src]}], questions: [{question: '请选择这句话的含义', optionKeys: ['document', 'explain']}]}];
+  d.issues = [{key: 'reading', ownerKey: 'a', fieldTarget: null, code: 'AMBIGUOUS_REFERENCE', category: 'ambiguity', message: '说明是待交付文档还是解释交付时间的动作？', sources: [src], candidates: [{key: 'document', intentKey: null, description: '交付说明文档', sources: [src]}, {key: 'explain', intentKey: null, description: '解释交付期限', sources: [src]}], questions: [{key: 'question', question: '请选择这句话的含义', optionKeys: ['document', 'explain']}]}];
   const intent = new Intent({executor: controlled(() => d)});
   try {
     const result = await intent.parse({input: d.nodes[0]!.goal});

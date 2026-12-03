@@ -1,5 +1,5 @@
-import type {AnswerFieldEvidence, AnswerForm, BindingRef, BoundDraft, BoundIntentResult, BoundTextResult} from '../contracts/clarification.js';
-import type {EffectiveIntentSnapshot, JsonValue} from '../contracts/public.js';
+import type {AnswerForm, BindingRef, EffectiveIntentSnapshot, JsonValue, TextIntentResult} from '../contracts/public.js';
+import type {AnswerFieldEvidence, CandidateDraft} from '../model/candidate.js';
 import {IntentError, violation} from '../contracts/errors.js';
 import {decodeJson, equalJson} from '../internal/json.js';
 import {resolve} from '../internal/pointer.js';
@@ -11,7 +11,7 @@ type ChoiceOption = Extract<AnswerForm, {kind: 'choice'}>['options'][number];
 type Link = {field?: AnswerFieldEvidence; interpreted?: true; option?: ChoiceOption; observationValue?: JsonValue};
 const sameBinding = (a: BindingRef, b: BindingRef) => a.scopeRef === b.scopeRef && a.ref === b.ref && a.revision === b.revision;
 
-export function linkAnswers(draft: BoundDraft, prepared: PreparedAnswers, materials: Record<string, unknown>,
+export function linkAnswers(draft: CandidateDraft, prepared: PreparedAnswers, materials: Record<string, unknown>,
   selected: (field: {container: string; field: string}) => boolean, maxDepth: number,
 ): Map<AcceptedAnswer, Link> {
   const links = new Map<AcceptedAnswer, Link>();
@@ -93,8 +93,8 @@ export function linkAnswers(draft: BoundDraft, prepared: PreparedAnswers, materi
   return links;
 }
 
-export function textResult(result: BoundIntentResult, prepared: PreparedAnswers, links: ReadonlyMap<AcceptedAnswer, Link>, baseline?: EffectiveIntentSnapshot): BoundTextResult {
-  const output: BoundTextResult = {...result, turn: {...result.turn, clarificationResults: []}};
+export function textResult(result: TextIntentResult, prepared: PreparedAnswers, links: ReadonlyMap<AcceptedAnswer, Link>, baseline?: EffectiveIntentSnapshot): TextIntentResult {
+  if (!prepared.answers.length) return result;
   const index = outputIndex(result.effective);
   const receipts = prepared.answers.map(answer => {
     const link = links.get(answer), target = answer.binding.target;
@@ -102,13 +102,13 @@ export function textResult(result: BoundIntentResult, prepared: PreparedAnswers,
     const option = link.option?.id;
     const selected = option === undefined ? answer : {...answer, selectedOptionId: option};
     if (target.kind === 'field') {
-      if (link.field) return fieldReceipt(output, index, selected, link.field.value);
+      if (link.field) return fieldReceipt(result, index, selected, link.field.value);
       if (!link.interpreted || link.observationValue === undefined) return receipt(selected);
-      return fieldReceipt(output, index, selected, link.observationValue, true);
+      return fieldReceipt(result, index, selected, link.observationValue, true);
     }
     if (!link.interpreted) return receipt(selected);
     const pointer = targetPointer(index, target);
-    const exists = target.kind === 'facet' ? !!pointer && (option !== undefined || resolve(output, pointer).value != null)
+    const exists = target.kind === 'facet' ? !!pointer && (option !== undefined || resolve(result, pointer).value != null)
       : target.kind === 'reference' ? !!pointer && (option !== undefined || index.nodes.get(target.intentId)?.references.some(ref => ref.id === target.referenceId && ref.resolved))
       : target.kind === 'constraint' ? index.constraints.has(target.constraintId)
       : target.kind === 'proposedValue' && target.owner.kind !== 'root' ? (target.owner.kind === 'intent' ? index.nodes : index.constraints).has(target.owner.id) : true;
@@ -119,12 +119,12 @@ export function textResult(result: BoundIntentResult, prepared: PreparedAnswers,
     if (binding && (issue.category === 'missing' || ['FIELD_REQUIRED_MISSING', 'INTENT_INFORMATION_MISSING'].includes(issue.code)) &&
       receipts.some(item => item.status === 'resolved' && sameBinding(binding, item.answerRef))) violation('/issues/' + i + '/clarification/binding', 'SEMANTIC_INVARIANT');
   }
-  if (baseline && prepared.answers.length && output.effective.scope === 'provided_materials') {
+  if (baseline && result.effective.scope === 'provided_materials') {
     // Prior unresolved strings have no binding identity. A receipt alone
     // cannot prove that any one of them was the question just answered.
-    output.effective.unresolved = [...new Set([...baseline.unresolved, ...output.effective.unresolved])];
-    if (output.effective.coverage === 'complete' && baseline.coverage !== 'complete') output.effective.coverage = baseline.coverage;
+    result.effective.unresolved = [...new Set([...baseline.unresolved, ...result.effective.unresolved])];
+    if (result.effective.coverage === 'complete' && baseline.coverage !== 'complete') result.effective.coverage = baseline.coverage;
   }
-  finishReceipts(output, receipts);
-  return output;
+  finishReceipts(result, receipts);
+  return result;
 }

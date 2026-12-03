@@ -1,9 +1,11 @@
 import {fail, isAnswerableIssueCode, violation} from '../contracts/errors.js';
-import type {BindingRef, BoundIntentIssue, BoundIntentResult, ClarificationDraft, ClarificationIssueDraft, ClarificationTarget, Owner, VerifiedBinding} from '../contracts/clarification.js';
+import type {BindingRef, ClarificationTarget, Owner, TextIntentResult} from '../contracts/public.js';
 import type {FieldResult, IntentConstraint, IntentIssue, IntentReference, StructuredIntent} from '../contracts/public.js';
 import {equalJson} from '../internal/json.js';
 import {escapeToken, resolve} from '../internal/pointer.js';
-import type {CheckedIssue} from '../model/candidate.js';
+import type {CandidateDraft, CheckedIssue, ClarificationIssueDraft} from '../model/candidate.js';
+
+import type {VerifiedBinding} from './bindings.js';
 
 type Selection = {issue: IntentIssue; questionOffset: number};
 type Question = NonNullable<IntentIssue['questions']>[number];
@@ -30,7 +32,7 @@ function targetKey(target: ClarificationTarget, binding: BindingRef | undefined)
 
 type Known = {found: boolean; value?: unknown};
 function locateTarget(
-  claim: ClarificationIssueDraft, result: BoundIntentResult, objects: Objects, reports: ReadonlyMap<string, FieldResult>,
+  claim: ClarificationIssueDraft, result: TextIntentResult, objects: Objects, reports: ReadonlyMap<string, FieldResult>,
   binding: VerifiedBinding | undefined, base: string,
 ): {target: ClarificationTarget; known?: Known} {
   const path = base + '/clarification';
@@ -87,15 +89,15 @@ function locateTarget(
 }
 
 export function attachClarifications(
-  result: BoundIntentResult, draft: ClarificationDraft, selections: ReadonlyMap<string, Selection>, objects: Objects,
+  result: TextIntentResult, draft: CandidateDraft, selections: ReadonlyMap<string, Selection>, objects: Objects,
   fieldIssues: CheckedIssue[], bindings: readonly VerifiedBinding[],
 ): void {
   const byBinding = new Map(bindings.map(binding => [bindingKey(binding.binding), binding]));
   const formal = new Set(fieldIssues.flatMap(issue => issue.answerableProof ? issue.modelKeys ?? [] : []));
   const reports = new Map(result.fieldResults.map(report => [fieldKey(report), report]));
   const issues = new Map(result.issues.map(issue => [issue.id, issue]));
-  const seen = new Map<string, {signature: unknown; issue: BoundIntentIssue}>();
-  const frozenQuestions = new Map<BoundIntentIssue, FrozenQuestion>();
+  const seen = new Map<string, {signature: unknown; issue: IntentIssue}>();
+  const frozenQuestions = new Map<IntentIssue, FrozenQuestion>();
   for (const [index, claim] of draft.issues.entries()) {
     const base = '/issues/' + index;
     const questions = new Map<string, number>();
@@ -137,7 +139,7 @@ export function attachClarifications(
       violation(questionPath + '/optionKeys', 'SEMANTIC_INVARIANT');
     }
     const {issue: original, questionOffset} = selections.get(claim.key)!;
-    const issue: BoundIntentIssue = issues.get(original.id)!;
+    const issue: IntentIssue = issues.get(original.id)!;
     const questionIndex = questionOffset + localIndex;
     const options = new Map((original.candidates ?? []).map(option => [option.id, option]));
     const projected = original.questions![localIndex]!;

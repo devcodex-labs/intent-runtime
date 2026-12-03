@@ -1,13 +1,13 @@
 # Native API
 
-根入口提供 `Intent`、`IntentError`、只读 `INTENT_RESULT_SCHEMA` 与公共类型。模型API和MCP是独立导出入口，见[接入选择](/zh/integrations/index)。
+根入口提供 `Intent`、`IntentError`、只读 `INTENT_REQUEST_SCHEMA、BASELINE_SCHEMA、CANDIDATE_SCHEMA、INTENT_RESULT_SCHEMA` 与公共类型。模型API和MCP是独立导出入口，见[接入选择](/zh/integrations/index)。
 
 | 要查什么 | 位置 | 失败形式 |
 |---|---|---|
 | 初始化与可信配置 | [Intent](#intent)、[配置参考](/zh/guide/configuration) | 构造同步抛错 |
 | 输入、Context、baseline、字段与取消 | [parse 参数](#parse参数) | Promise reject；正常 issues 不等于 reject |
 | 关闭与再次调用 | [Intent](#intent) | dispose 幂等；关闭后 parse 拒绝 |
-| 序列化错误 | [IntentError](#intenterror) | 默认安全摘要；当前版本不设置 partialResult |
+| 序列化错误 | [IntentError](#intenterror) | 有界错误摘要 |
 | 自有模型 | [ModelExecutor](#modelexecutor) | 生成候选，不直接生成最终结果 |
 
 ## Intent
@@ -15,6 +15,8 @@
 ```ts
 class Intent {
   constructor(config: IntentConfig);
+  parse(request: TextParseRequest, options?: IntentParseOptions): Promise<TextIntentResult>;
+  parse(request: LocalAnswerRequest, options?: IntentParseOptions): Promise<LocalAnswerResult>;
   parse(request: IntentParseRequest, options?: IntentParseOptions): Promise<IntentResult>;
   dispose(): Promise<void>;
 }
@@ -26,7 +28,8 @@ class Intent {
 
 | 路径 | 类型 / 必填 | 默认 | 行为 |
 |---|---|---|---|
-| request.input | 非空白string / 是 | 无 | 原始用户输入，结果原样保留 |
+| request.input | 文本识别时提供非空字符串 | 结构化答复时省略 | 保留用户原文 |
+| request.clarification | ClarificationMaterials | 无绑定文本可省略 | 精确绑定及答复。省略 input 时至少提供一项结构化答复 |
 | request.fields | string[]或'all' / 否 | [] | 顶层业务字段；去重保持首次顺序；未知名FIELD_UNKNOWN |
 | request.context | object / 否 | 无 | 运行时必须为JSON根对象；内部自由命名 |
 | request.baseline | EffectiveIntentSnapshot / 否 | 无 | 可选旧effective，版本/结构不符INPUT_INVALID |
@@ -46,16 +49,13 @@ class IntentError extends Error {
   readonly code: IntentErrorCode;
   readonly stage: IntentErrorStage;
   readonly details?: IntentErrorDetails;
-  readonly partialResult?: IntentResult;
   readonly cause?: unknown;
   toJSON(): SerializedIntentError;
-  serialize(options?: ErrorSerializationOptions): SerializedIntentError;
+  serialize(): SerializedIntentError;
 }
 ```
 
-code决定通用英文消息；未知code抛TypeError。options可指定stage/details/cause。toJSON等价于默认serialize；`serialize({includePartialResult:true})`仅在错误确有partialResult时附加，默认不附加；当前版本的IntentError从不设置partialResult，因此该选项目前不会附加任何内容。cause不枚举也不进入标准摘要。
-
-当前版本不返回partialResult：该字段仅为类型兼容保留，任何错误都不会带有它；若将来版本设置，它也可能包含原始材料，且不是正常成功结果。MCP技术错误不返回partialResult。不要把diagnostics当作允许打印全部错误原文的开关。错误码和恢复见[错误参考](/zh/api/errors)。
+toJSON 和 serialize 返回同一有界摘要。cause 保留在进程内且不可枚举。详见[错误参考](/zh/api/errors)。
 
 ## INTENT_RESULT_SCHEMA
 

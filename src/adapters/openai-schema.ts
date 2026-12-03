@@ -2,7 +2,7 @@ import { IntentError, fail, violation } from '../contracts/errors.js';
 import { ContractValidator } from '../internal/contracts.js';
 import { decodeJson, plain, snapshot } from '../internal/json.js';
 import { escapeToken, resolve } from '../internal/pointer.js';
-import type { CandidateDraft } from '../model/candidate.js';
+import { CANDIDATE_VERSION, type CandidateDraft } from '../model/candidate.js';
 import { checkExpressions } from '../schema/expressions.js';
 
 type Schema = Record<string, unknown>;
@@ -14,14 +14,14 @@ export interface OpenAiOutput {
 }
 
 const protocolExample = {
-  version: 'candidate-2', kind: 'request', normalizedInput: 'Show record A12 without deleting it.', relatedKeys: ['n1'], historyCoverage: 'complete', usedHistory: false,
+  version: CANDIDATE_VERSION, kind: 'request', normalizedInput: 'Show record A12 without deleting it.', relatedKeys: ['n1'], historyCoverage: 'complete', usedHistory: false,
   messages: {changed: 'The supplied value changed.', notApplicable: 'The declared field does not apply.', noValue: 'No definite value is supplied.', noDeclaration: 'No declaration is available.', explicitNull: 'An explicit null is supplied.', invalid: 'The value fails its declared rule.', open: 'The rule cannot be fully established.', mixed: 'The supplied conditions permit different outcomes.', semanticUnknown: 'The semantic relation is not established.', unresolved: 'The target is unresolved.', relationConflict: 'The requested order conflicts.'},
   nodes: [{key: 'n1', parentKey: null, priorRef: null, domain: 'records', action: 'show', target: 'A12', goal: 'Show record A12', understanding: 'clear', optional: null, expectedOutput: [], sources: [{root: 'input', pointer: '', quote: null}]}],
   constraints: [{key: 'c1', priorRef: null, ownerKey: 'n1', scope: 'intent', referenceKey: null, kind: 'prohibition', text: 'Do not delete the record', expressionJson: null, sources: [{root: 'input', pointer: '', quote: null}]}],
   references: [], relations: [], priorTargets: [],
   changes: [{operation: 'add', effect: 'applied', targetKind: 'intent', targetKey: 'n1', conditionKey: null, description: 'Add the requested goal', sources: [{root: 'input', pointer: '', quote: null}], deltaHints: []}, {operation: 'add', effect: 'applied', targetKind: 'constraint', targetKey: 'c1', conditionKey: null, description: 'Retain the prohibition', sources: [{root: 'input', pointer: '', quote: null}], deltaHints: []}],
   observations: [{ownerKey: 'n1', container: 'inputs', field: 'recordId', presence: 'known', withdrawn: false, valueJson: '"A12"', rawText: null, sources: [{root: 'input', pointer: '', quote: null}], semantic: null}],
-  issues: [], inferences: [], evidence: [], suggestions: [],
+  issues: [], inferences: [], evidence: [], suggestions: [], answers: null,
 };
 const exampleTargets = [['n1', 'A12'], ['n2', 'B34']] as const;
 const protocolMultiExample = {
@@ -39,7 +39,7 @@ const protocolAmendExample = {
 
 export const OPENAI_WIRE_INSTRUCTIONS = `
 OpenAI strict wire requirements (the supplied core instructions still apply):
-Every SourceRef includes quote. For root=input the wire schema requires pointer="" and quote:null: cite the original input by pointer, without generating a local quotation. For other roots use quote:null when no quote is needed or the resolved source is not a string; a nonnull quote MUST be an exact verbatim substring at that root/pointer, never normalized or invented. Only this registered SourceRef field uses null to represent omission. Preserve all other required nullable fields and JSON-encoded business values.
+Every SourceRef includes quote. For root=input the wire schema requires pointer="" and quote:null: cite the original input by pointer, without generating a local quotation. For other roots use quote:null when no quote is needed or the resolved source is not a string; a nonnull quote MUST be an exact verbatim substring at that root/pointer, never normalized or invented. Preserve meaningful nulls in business values and required nullable fields.
 SourceRef roots refer to the named original material, not the enclosing model request JSON: root=input is the user's input STRING, so its whole-text pointer is "", never "/request/fields". The whole schema also uses pointer="", not "/". Semantic dependencies use declared top-level FIELD NAMES, such as "isVip", never JSON Pointers such as "/isVip". Do not invent observations for undeclared fields or supply semantic verdicts where formal Schema validation suffices; semantic may be null.
 Every messages slot MUST contain a nonempty generic explanation in the configured language, including inactive cases; empty strings are invalid. These slots explain validation states, not just the current input.
 Retain the core ownership and change invariants: observations belong to the actual node key; every new node needs an applied add change targeting that same key with an input source. Preserve explicit prohibitions as constraints. When a selected scalar field belongs separately to distinct user targets, keep their nodes and observations separate; never substitute an array for a declared scalar value.
@@ -53,6 +53,7 @@ NON-FACTUAL PROTOCOL EXAMPLE: if the input were "Show record A12, do not delete 
 ${JSON.stringify(protocolExample)}
 NON-FACTUAL MULTI-TARGET EXAMPLE: if the input were "Show records A12 and B34 separately", with the same declared scalar recordId field, separate owned values require separate targets, not an array value or duplicate fields on one target:
 ${JSON.stringify(protocolMultiExample)}
+Use null for absent candidate clarification, binding, answer associations, field, interpretation and optionId when the wire Schema requires those keys. An optionId names the exact requested option; use the explanation and real current input sources for an input response. Keep observation values encoded in valueJson, including the string "null" for an explicit JSON null.
 NON-FACTUAL AMENDMENT EXAMPLE: suppose a supplied delivery baseline has recordId="A12", expedited=true and allowance=7, and the formal schema permits allowance<=9 when expedited=true but <=3 otherwise. For "Disable expedited delivery; keep the delivery goal", the existing node uses p1/modify. The core inherits recordId and invalidates allowance; do not invent a goal conflict or an inference keeping 7. One candidate would be:
 ${JSON.stringify(protocolAmendExample)}
 The example's record, identifier, field and language are NOT facts about the actual request. Use only the actual input/materials, declared fields and configured language. Empty arrays are appropriate when no references, evidence or suggestions are needed; do not invent them just to fill the structure.`;
@@ -82,7 +83,9 @@ export function compileOpenAiOutput(input: object, materials?: object): OpenAiOu
   let original: Schema;
   try {original = snapshot(input, {maxBytes: 1048576, maxDepth: 64, limit: 'outputSchema', stage: 'config', invalid: 'CONFIG_INVALID'}) as Schema;}
   catch {return invalid('');}
+  const isCandidate = plain(original.properties) && plain(original.properties.version) && original.properties.version.const === CANDIDATE_VERSION && ['nodes', 'constraints', 'relations', 'changes', 'observations', 'relatedKeys', 'priorTargets', 'inferences', 'evidence', 'issues', 'references'].every(k => Object.hasOwn(original.properties as object, k));
   const paths = new WeakMap<object, string>(), nullableQuotes = new WeakSet<object>();
+  const nullable = new WeakMap<Schema, string[]>();
   const refs: Array<{node: Schema; ref: string; path: string}> = [];
   let propertyCount = 0, enumCount = 0, stringCount = 0;
   const annotations = new Set(['title', 'description']);
@@ -95,7 +98,8 @@ export function compileOpenAiOutput(input: object, materials?: object): OpenAiOu
       return compile(value.allOf[0], path);
     }
     const out: Schema = {};
-    const allowed = new Set(['type', 'properties', 'required', 'additionalProperties', 'items', 'enum', 'const', 'anyOf', '$ref', '$defs', 'definitions', '$schema', ...annotations]);
+    const bounds = isCandidate ? ['pattern', 'minLength', 'minItems', 'minimum', 'maximum'] : [];
+    const allowed = new Set([...bounds, 'type', 'properties', 'required', 'additionalProperties', 'items', 'enum', 'const', 'anyOf', '$ref', '$defs', 'definitions', '$schema', ...annotations]);
     for (const key of Object.keys(value)) if (!allowed.has(key)) invalid(path + '/' + escapeToken(key));
     for (const key of annotations) if (Object.hasOwn(value, key)) {
       if (typeof value[key] !== 'string') invalid(path + '/' + key);
@@ -123,6 +127,7 @@ export function compileOpenAiOutput(input: object, materials?: object): OpenAiOu
     if (!types.length || types.some(t => !['object', 'array', 'string', 'number', 'integer', 'boolean', 'null'].includes(t as string)) || new Set(types).size !== types.length) return invalid(path + '/type');
     if (types.length > 1 && types.some(t => t === 'object' || t === 'array')) return invalid(path + '/type');
     out.type = value.type;
+    for (const key of bounds) if (Object.hasOwn(value, key)) out[key] = value[key];
     for (const key of ['enum', 'const'] as const) if (Object.hasOwn(value, key)) {
       const values = key === 'enum' ? value.enum : [value.const];
       if (!Array.isArray(values) || !values.length || values.some(v => v !== null && !['string', 'number', 'boolean'].includes(typeof v))) return invalid(path + '/' + key);
@@ -138,15 +143,25 @@ export function compileOpenAiOutput(input: object, materials?: object): OpenAiOu
       const optional = keys.filter(k => !(value.required as unknown[]).includes(k));
       const quote = value.properties.quote;
       const sourceRef = keys.length === 3 && keys.includes('root') && keys.includes('pointer') && optional.length === 1 && optional[0] === 'quote' && plain(quote) && quote.type === 'string' && Object.keys(quote).length === 1 && plain(value.properties.root) && value.properties.root.type === 'string' && Array.isArray(value.properties.root.enum) && plain(value.properties.pointer) && value.properties.pointer.type === 'string';
-      if (optional.length && !sourceRef) return invalid(path + '/required');
+      // Tokenize only omissions defined by the current candidate contract.
+      const candidateOptional = isCandidate && (
+        keys.includes('version') && keys.includes('observations') && optional.every(k => k === 'answers') ||
+        keys.includes('fieldTarget') && keys.includes('questions') && optional.every(k => k === 'clarification') ||
+        keys.includes('target') && keys.includes('questionKey') && optional.every(k => k === 'binding') ||
+        keys.includes('answerRef') && optional.every(k => k === 'field' || k === 'interpretation') ||
+        keys.includes('explanation') && keys.includes('sources') && optional.every(k => k === 'optionId')
+      );
+      if (optional.length && !sourceRef && !candidateOptional) return invalid(path + '/required');
       for (const [key, child] of Object.entries(value.properties)) {
         countString(key, path);
         const compiled = compile(child, path + '/properties/' + escapeToken(key));
         if (sourceRef && key === 'quote') compiled.type = ['string', 'null'];
-        Object.defineProperty(properties, key, {value: compiled, enumerable: true});
+        const wire = !sourceRef && optional.includes(key) ? {anyOf: [compiled, {type: 'null'}]} : compiled;
+        Object.defineProperty(properties, key, {value: wire, enumerable: true});
       }
       out.properties = properties; out.required = [...value.required, ...optional]; out.additionalProperties = false;
       if (sourceRef) nullableQuotes.add(out);
+      else if (optional.length) nullable.set(out, optional);
     } else if (value.type === 'array') out.items = compile(value.items, path + '/items');
     if (value.type !== 'object' && ['properties', 'required', 'additionalProperties'].some(k => Object.hasOwn(value, k)) || value.type !== 'array' && Object.hasOwn(value, 'items')) invalid(path);
     return out;
@@ -168,7 +183,7 @@ export function compileOpenAiOutput(input: object, materials?: object): OpenAiOu
   };
   // Schema-local guidance keeps the model protocol next to the generated fields.
   // Provider-only refinements never change the shared candidate contract.
-  const isCandidate = plain(original.properties) && plain(original.properties.version) && original.properties.version.const === 'candidate-2' && ['nodes', 'constraints', 'relations', 'changes', 'observations', 'relatedKeys', 'priorTargets', 'inferences', 'evidence', 'issues', 'references'].every(k => Object.hasOwn(original.properties as object, k));
+
   const scope: string[] = [];
   let expressionMaterials: Record<string, unknown> | undefined;
   if (isCandidate) {
@@ -206,7 +221,7 @@ export function compileOpenAiOutput(input: object, materials?: object): OpenAiOu
     const request = plain(materials) && plain(materials.request) ? materials.request : undefined;
     const intentOnly = !!request && !Object.hasOwn(materials!, 'schema') && !Object.hasOwn(materials!, 'extensionSchema') &&
       !hasPriorFieldBags(request.context, request.baseline);
-    refineCandidate(schema, nullableQuotes, dereference, intentOnly);
+    refineCandidate(schema, nullableQuotes, nullable, dereference, intentOnly);
     if (request) {
       const root = schema.properties as Record<string, Schema>;
       if (intentOnly) {
@@ -256,6 +271,7 @@ export function compileOpenAiOutput(input: object, materials?: object): OpenAiOu
     if (node.type === 'object') {
       const object = value as Schema;
       if (nullableQuotes.has(node) && object.quote === null) delete object.quote;
+      for (const key of nullable.get(node) ?? []) if (object[key] === null) delete object[key];
       for (const [key, child] of Object.entries(node.properties as Schema)) if (Object.hasOwn(object, key)) normalize(child as Schema, object[key]);
     } else if (node.type === 'array') for (const item of value as unknown[]) normalize(node.items as Schema, item);
   }
@@ -284,12 +300,17 @@ export function compileOpenAiOutput(input: object, materials?: object): OpenAiOu
 }
 
 /** Restrict field and identity combinations during generation. */
-function refineCandidate(schema: Schema, nullableQuotes: WeakSet<object>, dereference: (node: Schema) => Schema, intentOnly: boolean): void {
+function refineCandidate(schema: Schema, nullableQuotes: WeakSet<object>, nullable: WeakMap<Schema, string[]>, dereference: (node: Schema) => Schema, intentOnly: boolean): void {
   const actual = (node: Schema): Schema => node.$ref ? actual(dereference(node)) : node;
   const properties = (node: Schema): Record<string, Schema> => actual(node).properties as Record<string, Schema>;
   const root = properties(schema);
   const item = (key: string): Schema => actual(actual(root[key]!).items as Schema);
-  const variant = (base: Schema, overrides: Record<string, Schema>): Schema => ({...base, properties: {...properties(base), ...overrides}});
+  const variant = (base: Schema, overrides: Record<string, Schema>): Schema => {
+    const node = {...base, properties: {...properties(base), ...overrides}};
+    const keys = nullable.get(base);
+    if (keys) nullable.set(node, keys);
+    return node;
+  };
   const choose = (node: Schema, variants: Schema[]): void => {for (const key of Object.keys(node)) delete node[key]; node.anyOf = variants;};
   const keyed = (prefix: string, nullable = false): Schema => ({type: nullable ? ['string', 'null'] : 'string', pattern: '^(?:' + prefix + ')[1-9][0-9]*$'});
   const nodeKey = (nullable = false): Schema => keyed('n|p', nullable);

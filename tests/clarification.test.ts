@@ -1,11 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {Intent, IntentError, type IntentConfig, type IntentParseRequest, type ModelRequest} from '../src/index.js';
-import {intentAccess} from '../src/core/access.js';
+import {Intent, IntentError, type IntentConfig, type ModelRequest} from '../src/index.js';
 import {ContractValidator} from '../src/internal/contracts.js';
-import {BASELINE_SCHEMA} from '../src/contracts/generated.js';
-import {BOUND_CANDIDATE_SCHEMA, BOUND_TEXT_RESULT_SCHEMA} from '../src/contracts/clarification-schema.js';
-import type {Binding, BindingRef, BoundIntentIssue, ClarificationDraft, ClarificationIssueDraft} from '../src/contracts/clarification.js';
+import {BASELINE_SCHEMA, CANDIDATE_SCHEMA, INTENT_RESULT_SCHEMA} from '../src/contracts/generated.js';
+import type {Binding, BindingRef, IntentIssue, TextParseRequest} from '../src/index.js';
+import type {CandidateDraft, ClarificationIssueDraft} from '../src/model/candidate.js';
 import {draft, observation, retain, src} from './helpers.js';
 import type {JsonObject} from '../src/index.js';
 
@@ -15,7 +14,7 @@ const contextRoot = {root: 'context', pointer: ''} as const;
 const tuple: BindingRef = {scopeRef: 'request/42', ref: 'question-7', revision: 2};
 const openBinding = {ref: tuple.ref, revision: tuple.revision, answerForm: {kind: 'open'}, origin: 'declared', state: 'pending'} as const;
 const proposed = (label = 'Arrival date', owner: 'intent' | 'root' = 'intent'): Claim['target'] => ({kind: 'proposedValue', owner: {kind: owner}, label});
-const candidate = (...issues: ClarificationIssueDraft[]): ClarificationDraft => ({...draft(), issues});
+const candidate = (...issues: ClarificationIssueDraft[]): CandidateDraft => ({...draft(), issues});
 const choice = (key: string, description: string) => ({key, description, intentKey: null, sources: [src]});
 const question = (key: string, text = 'What date will you arrive?', optionKeys: string[] = []) => ({key, question: text, optionKeys});
 
@@ -36,10 +35,10 @@ function model(value: () => unknown, inspect?: (request: ModelRequest) => void):
   return {id: 'clarification-fixture', async generate(request) {inspect?.(request); return {outcome: 'complete', text: JSON.stringify(value())};}};
 }
 
-async function run(value: unknown, config: IntentConfig = {}, request: IntentParseRequest = {input}, bindings: Binding[] = []) {
+async function run(value: unknown, config: IntentConfig = {}, request: TextParseRequest = {input}, bindings: Binding[] = []) {
   const intent = new Intent({...config, executor: model(() => value)!});
   try {
-    return await intentAccess.get(intent)!.parseBound({...request, ...(bindings.length ? {clarification: {scopeRef: tuple.scopeRef, bindings, responses: []}} : {})});
+    return await intent.parse({...request, ...(bindings.length ? {clarification: {scopeRef: tuple.scopeRef, bindings, responses: []}} : {})});
   } finally {await intent.dispose();}
 }
 
@@ -51,7 +50,7 @@ const at = (path: string, rule?: string) => (error: unknown) => {
   if (rule) assert.equal(error.details?.violations?.[0]?.rule, rule);
   return true;
 };
-const formalOnly = (issues: BoundIntentIssue[]) => issues.flatMap(item => item.clarification ? [item.clarification] : []);
+const formalOnly = (issues: IntentIssue[]) => issues.flatMap(item => item.clarification ? [item.clarification] : []);
 const schema = {type: 'object' as const, properties: {amount: {type: 'number' as const, minimum: 1}}, required: ['amount']};
 const fieldRequest = {input, fields: ['amount']};
 
@@ -77,7 +76,7 @@ test('C02 and C08 open implicit prerequisites and same-label root facts work wit
   const facts = {...draft([]), kind: 'statement', issues: [
     issue('retail', proposed('Refund deadline', 'root'), {ownerKey: null, questions: [question('answer', 'What is the retail refund deadline?')]}),
     issue('wholesale', proposed('Refund deadline', 'root'), {ownerKey: null, questions: [question('answer', 'What is the wholesale refund deadline?')]}),
-  ]} satisfies ClarificationDraft;
+  ]} satisfies CandidateDraft;
   const result = await run(facts, {}, {input: 'Retail and wholesale refunds each have a deadline, to be supplied.'});
   assert.deepEqual(result.effective.intents, []);
   assert.deepEqual(result.effective.constraints, []);
@@ -328,7 +327,7 @@ test('B1 uses existing request, candidate, field validation and output limits', 
   let calls = 0;
   const intent = new Intent({limits: {maxRequestBytes: 3000}, executor: model(() => value, () => calls++)!});
   try {
-    await assert.rejects(intentAccess.get(intent)!.parseBound({input, clarification: {scopeRef: tuple.scopeRef, bindings: [stored], responses: []}}), {code: 'RESOURCE_LIMIT', stage: 'input'});
+    await assert.rejects(intent.parse({input, clarification: {scopeRef: tuple.scopeRef, bindings: [stored], responses: []}}), {code: 'RESOURCE_LIMIT', stage: 'input'});
     assert.equal(calls, 0);
   } finally {await intent.dispose();}
   const q = issue('large-label', undefined, {ownerKey: null, code: stored.issue.code,
@@ -344,13 +343,13 @@ test('current unbound text preserves field extraction, output flags, baseline id
   let payload: unknown = generic, calls = 0;
   const intent = new Intent({schema, executor: model(() => payload, request => {
     calls++;
-    assert.deepEqual(request.outputSchema, BOUND_CANDIDATE_SCHEMA);
+    assert.deepEqual(request.outputSchema, CANDIDATE_SCHEMA);
     assert(!Object.hasOwn(request.input.request as object, 'clarification'));
   })!});
-  const parse = intentAccess.get(intent)!.parseBound;
+  const parse = intent.parse.bind(intent);
   try {
     const first = await parse(fieldRequest);
-    assert(contract.valid(BOUND_TEXT_RESULT_SCHEMA, first));
+    assert(contract.valid(INTENT_RESULT_SCHEMA, first));
     assert(contract.valid(BASELINE_SCHEMA, first.effective));
     assert.equal(first.effective.intents[0]!.inputs.amount, 13);
     for (const key of ['suggestions', 'evidence', 'diagnostics', 'clarification']) assert(!Object.hasOwn(first, key));
@@ -358,17 +357,17 @@ test('current unbound text preserves field extraction, output flags, baseline id
     assert.deepEqual(first.turn.changes[0]!.sourceRefs, [src]);
     payload = bound;
     const result = await parse({input});
-    assert(contract.valid(BOUND_TEXT_RESULT_SCHEMA, result));
+    assert(contract.valid(INTENT_RESULT_SCHEMA, result));
     assert(contract.valid(BASELINE_SCHEMA, result.effective));
     assert.equal(result.issues[0]!.clarification!.basis, 'proposed');
     assert.equal(result.diagnostics, undefined);
-    await assert.rejects(parse({...fieldRequest, clarificationBindings: []} as IntentParseRequest), {code: 'INPUT_INVALID'});
+    await assert.rejects(parse({...fieldRequest, clarificationBindings: []} as TextParseRequest), {code: 'INPUT_INVALID'});
     assert.equal(calls, 2);
     payload = retain(draft());
     const next = await parse({...fieldRequest, baseline: result.effective, output: {diagnostics: true}});
     assert.equal(next.effective.intents[0]!.id, result.effective.intents[0]!.id);
     assert.equal(next.diagnostics!.modelCallCount, 1);
-    (payload as ClarificationDraft).changes[0]!.sources = [contextRoot];
+    (payload as CandidateDraft).changes[0]!.sources = [contextRoot];
     await assert.rejects(parse({...fieldRequest, baseline: result.effective, context: {amount: 13}}), at('/changes/0/sources', 'SOURCE_INVALID'));
   } finally {contract.close(); await intent.dispose();}
 });

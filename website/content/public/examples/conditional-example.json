@@ -16,7 +16,7 @@
   "request": {
     "input": "如果检查失败才撤回查询，尚未检查，其他不变",
     "baseline": {
-      "schemaVersion": "2.0-draft.6",
+      "schemaVersion": "3.0",
       "coverage": "complete",
       "scope": "current_request",
       "intents": [
@@ -52,7 +52,7 @@
     }
   },
   "result": {
-    "schemaVersion": "2.0-draft.6",
+    "schemaVersion": "3.0",
     "input": "如果检查失败才撤回查询，尚未检查，其他不变",
     "status": "complete",
     "turn": {
@@ -94,10 +94,11 @@
           "conditionId": "constraint-3"
         }
       ],
-      "facts": {}
+      "facts": {},
+      "clarificationResults": []
     },
     "effective": {
-      "schemaVersion": "2.0-draft.6",
+      "schemaVersion": "3.0",
       "coverage": "complete",
       "scope": "provided_materials",
       "intents": [

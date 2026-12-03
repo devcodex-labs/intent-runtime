@@ -4,8 +4,8 @@ import {Client} from '@modelcontextprotocol/client';
 import {StdioClientTransport} from '@modelcontextprotocol/client/stdio';
 import {mkdtemp, writeFile, readFile} from 'node:fs/promises';
 import path from 'node:path';
-import {draft, observation} from './helpers.js';
-import type {HostTask} from '../src/mcp/index.js';
+import {draft, localOrderAnswer, observation} from './helpers.js';
+import type {HostPrepareResult, HostTask} from '../src/mcp/index.js';
 import {Intent} from '../src/index.js';
 import {createIntentMcpAdapter} from '../src/mcp/index.js';
 import {spawnSync} from 'node:child_process';
@@ -27,7 +27,7 @@ test('SC-37 actual SDK send failure after host commit preserves the real validat
   const lostReply = new AbortController();
   let committed: unknown, dropped = false;
   serverTransport.send = async (message, options) => {
-    if (!dropped && 'result' in message && (message.result as {structuredContent?: {schemaVersion?: string}}).structuredContent?.schemaVersion === '2.0-draft.6') {
+    if (!dropped && 'result' in message && (message.result as {structuredContent?: {schemaVersion?: string}}).structuredContent?.schemaVersion === '3.0') {
       committed = structuredClone(message.result); dropped = true;
       // End the waiting client only AFTER the real validated reply was
       // committed. A short wall-clock timeout could cancel a slow worker
@@ -96,6 +96,14 @@ for (const version of ['2025-06-18', '2025-11-25', '2026-07-28'] as const) test(
     const d = draft(); d.observations = [observation('orderId', '000123')];
     const result = await client.callTool({name: 'intent_runtime_accept', arguments: {requestId: task.requestId, submissionToken: task.submissionToken, candidateText: JSON.stringify(d)}});
     assert.equal(result.isError, false); assert.equal((result.structuredContent as any).effective.intents[0].inputs.orderId, '000123');
+    const local = await client.callTool({name: 'intent_runtime_prepare', arguments: localOrderAnswer()});
+    assert.equal(local.isError, false);
+    assert.deepEqual(Object.keys(local.structuredContent!).sort(), ['kind', 'result']);
+    const settled = local.structuredContent as unknown as HostPrepareResult;
+    assert.equal(settled.kind, 'local_result');
+    assert.equal(settled.result.turn.clarificationResults[0]?.status, 'resolved');
+    assert.equal(settled.result.diagnostics?.modelCallCount, 0);
+
     const bad = await client.callTool({name: 'intent_runtime_prepare', arguments: {input: 'query', mode: 'executor'}}); assert.equal(bad.isError, true); assert.equal('structuredContent' in bad, false);
     assert.equal(stderr, '');
   } finally {await client.close();}
@@ -137,6 +145,12 @@ for (const version of ['2025-06-18', '2025-11-25', '2026-07-28'] as const) test(
     assert.equal(listed.tools[0]!.annotations?.readOnlyHint, undefined);
     const r = await client.callTool({name: 'intent_runtime_parse', arguments: {input: 'query order 000123', fields: ['orderId']}}); assert.equal((r.structuredContent as any).effective.intents[0].inputs.orderId, '000123');
     assert.equal(wire.length, 1); assert.equal(Object.hasOwn(wire[0], 'resultType'), version === '2026-07-28'); if (version === '2026-07-28') assert.equal(wire[0].resultType, 'complete');
+    const local = await client.callTool({name: 'intent_runtime_parse', arguments: localOrderAnswer()});
+    assert.equal(local.isError, false);
+    assert.equal((local.structuredContent as any).turn.facts.orderId, '000123');
+    assert.equal((local.structuredContent as any).diagnostics.modelCallCount, 0);
+    assert.equal(Object.hasOwn(local.structuredContent!, 'input'), false);
+
     await assert.rejects(client.callTool({name: 'unknown', arguments: {}}), {code: -32602});
   } finally {await client.close();}
 });

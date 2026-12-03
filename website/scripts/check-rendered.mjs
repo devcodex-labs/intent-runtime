@@ -6,7 +6,7 @@ import {parse} from 'parse5';
 
 export const base = '/intent-runtime/';
 const scenarios = JSON.parse(await readFile(new URL('../content/public/examples/scenarios.json', import.meta.url), 'utf8'));
-const names = ['order-request', 'order-result', 'clarification-request', 'clarification-result', 'native-request', 'native-result', 'executor-request', 'executor-result', 'scenarios', ...scenarios.cases.map(c => c.slug + '-example')].map(name => name + '.json');
+const names = ['order-request', 'order-result', 'clarification-request', 'clarification-result', 'local-answer-request', 'local-answer-result', 'native-request', 'native-result', 'executor-request', 'executor-result', 'scenarios', ...scenarios.cases.map(c => c.slug + '-example')].map(name => name + '.json');
 export const downloadsByLocale = Object.fromEntries(['en', 'zh'].map(locale => [locale, names.map(name => base + 'examples/' + (locale === 'en' ? 'en/' : '') + name)]));
 export const downloads = downloadsByLocale.en;
 const leakedSyntax = /import\s*\{\s*withBase\s*\}|href\s*=\s*\{\s*withBase\s*\(/u;

@@ -108,3 +108,7 @@ intent-runtime doctor --host codex
 | HOST_REQUEST_NOT_FOUND | Session change/restart; prepare again with complete material |
 
 doctor does not call a model. See [Maintenance](/operations/codex) for update, repair, cleanup, dry-run, flags and exit codes.
+
+### Local completion
+
+For explicit structured replies, prepare can return local_result. Read its result and finish the handoff. Candidate generation, accept and cancel use only the lease from a model_task. A local receipt records the settlement of one reply.

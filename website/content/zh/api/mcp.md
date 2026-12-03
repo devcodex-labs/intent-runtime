@@ -34,9 +34,11 @@ session.close(): Promise<void>
 
 | 工具 | 输入 | 成功返回 |
 |---|---|---|
-| intent_runtime_prepare | Native请求加可选instance | HostTask：kind=model_task、requestId、submissionToken、instructions、input、outputSchema |
+| intent_runtime_prepare | Native请求加可选instance | HostPrepareResult (model_task / local_result) |
 | intent_runtime_accept | requestId、submissionToken、完整candidateText字符串 | IntentResult |
 | intent_runtime_cancel | requestId，可选reason=cancelled/refusal/incomplete | requestId、status=cancelled/already_cancelled/already_completed |
+
+prepare 返回 model_task 时，当前模型按材料和候选 Schema 生成候选，并在同一 session 使用租约提交。返回 local_result 时直接消费其中的 result，无 requestId 或 submissionToken，零模型调用。关闭 session 或 adapter 会取消在途局部验证。
 
 当前模型按HostTask材料和outputSchema生成候选，不按最终Result猜格式。服务端不另调模型。随包Skill对可纠正格式错误按明确反馈最多纠正一次；信息缺失或字段无法判断不触发格式纠正。无法完成时cancel，拒绝/截断分别用refusal/incomplete。
 
@@ -74,11 +76,11 @@ host的三个工具请求/回复见[宿主交接](#宿主交接)，完整类型�
 | 场景 | isError | structuredContent | content文本 |
 |---|---|---|---|
 | 完整/partial意图、缺字段、歧义 | false | IntentResult | 同一JSON |
-| host prepare | false | HostTask | 同一JSON |
+| host prepare | false | HostPrepareResult | 同一JSON |
 | host cancel | false | HostCancelReply | 同一JSON |
 | 技术失败 | true | 省略 | `{error: SerializedIntentError}`的JSON字符串 |
 
-技术错误不返回partialResult。未知标准方法/不合法JSON-RPC由SDK按协议处理，不伪造IntentResult。
+未知标准方法/不合法JSON-RPC由SDK按协议处理，不伪造IntentResult。
 
 ## 协议与远程调用
 
@@ -105,11 +107,11 @@ host的三个工具请求/回复见[宿主交接](#宿主交接)，完整类型�
   "content": [
     {
       "type": "text",
-      "text": "{\"schemaVersion\":\"2.0-draft.6\",\"input\":\"查询订单000123，不要取消订单\",\"status\":\"complete\",\"turn\":{\"kind\":\"request\",\"normalizedInput\":\"查询订单000123，不要取消订单\",\"intentIds\":[\"intent-1\"],\"changes\":[{\"operation\":\"add\",\"target\":{\"kind\":\"intent\",\"id\":\"intent-1\"},\"description\":\"新增本轮明确请求\",\"sourceRefs\":[{\"root\":\"input\",\"pointer\":\"\"}],\"effect\":\"applied\"},{\"operation\":\"add\",\"target\":{\"kind\":\"constraint\",\"id\":\"constraint-1\"},\"description\":\"新增本轮明确请求\",\"sourceRefs\":[{\"root\":\"input\",\"pointer\":\"\"}],\"effect\":\"applied\"}],\"facts\":{}},\"effective\":{\"schemaVersion\":\"2.0-draft.6\",\"coverage\":\"complete\",\"scope\":\"current_request\",\"intents\":[{\"id\":\"intent-1\",\"domain\":null,\"action\":\"查询\",\"target\":\"订单000123\",\"goal\":\"查询订单000123\",\"understanding\":\"clear\",\"constraints\":[{\"id\":\"constraint-1\",\"kind\":\"prohibition\",\"text\":\"不要取消订单\",\"scope\":{\"type\":\"intent\",\"intentId\":\"intent-1\"}}],\"inputs\":{},\"references\":[],\"children\":[],\"extensions\":{}}],\"constraints\":[],\"relations\":[],\"unresolved\":[]},\"fieldResults\":[],\"issues\":[],\"inferences\":[]}"
+      "text": "{\"schemaVersion\":\"3.0\",\"input\":\"查询订单000123，不要取消订单\",\"status\":\"complete\",\"turn\":{\"kind\":\"request\",\"normalizedInput\":\"查询订单000123，不要取消订单\",\"intentIds\":[\"intent-1\"],\"changes\":[{\"operation\":\"add\",\"target\":{\"kind\":\"intent\",\"id\":\"intent-1\"},\"description\":\"新增本轮明确请求\",\"sourceRefs\":[{\"root\":\"input\",\"pointer\":\"\"}],\"effect\":\"applied\"},{\"operation\":\"add\",\"target\":{\"kind\":\"constraint\",\"id\":\"constraint-1\"},\"description\":\"新增本轮明确请求\",\"sourceRefs\":[{\"root\":\"input\",\"pointer\":\"\"}],\"effect\":\"applied\"}],\"facts\":{},\"clarificationResults\":[]},\"effective\":{\"schemaVersion\":\"3.0\",\"coverage\":\"complete\",\"scope\":\"current_request\",\"intents\":[{\"id\":\"intent-1\",\"domain\":null,\"action\":\"查询\",\"target\":\"订单000123\",\"goal\":\"查询订单000123\",\"understanding\":\"clear\",\"constraints\":[{\"id\":\"constraint-1\",\"kind\":\"prohibition\",\"text\":\"不要取消订单\",\"scope\":{\"type\":\"intent\",\"intentId\":\"intent-1\"}}],\"inputs\":{},\"references\":[],\"children\":[],\"extensions\":{}}],\"constraints\":[],\"relations\":[],\"unresolved\":[]},\"fieldResults\":[],\"issues\":[],\"inferences\":[]}"
     }
   ],
   "structuredContent": {
-    "schemaVersion": "2.0-draft.6",
+    "schemaVersion": "3.0",
     "input": "查询订单000123，不要取消订单",
     "status": "complete",
     "turn": {
@@ -150,10 +152,11 @@ host的三个工具请求/回复见[宿主交接](#宿主交接)，完整类型�
           "effect": "applied"
         }
       ],
-      "facts": {}
+      "facts": {},
+      "clarificationResults": []
     },
     "effective": {
-      "schemaVersion": "2.0-draft.6",
+      "schemaVersion": "3.0",
       "coverage": "complete",
       "scope": "current_request",
       "intents": [

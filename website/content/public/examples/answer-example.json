@@ -7,7 +7,7 @@
   "request": {
     "input": "第三个方案就是邮箱验证码方案，采用它，仍不修改代码",
     "baseline": {
-      "schemaVersion": "2.0-draft.6",
+      "schemaVersion": "3.0",
       "coverage": "partial",
       "scope": "current_request",
       "intents": [
@@ -72,13 +72,22 @@
             {
               "question": "请提供第三个方案的内容。"
             }
-          ]
+          ],
+          "clarification": {
+            "target": {
+              "kind": "reference",
+              "intentId": "intent-10",
+              "referenceId": "reference-1"
+            },
+            "basis": "proposed",
+            "questionIndex": 0
+          }
         }
       ]
     }
   },
   "result": {
-    "schemaVersion": "2.0-draft.6",
+    "schemaVersion": "3.0",
     "input": "第三个方案就是邮箱验证码方案，采用它，仍不修改代码",
     "status": "complete",
     "turn": {
@@ -104,10 +113,11 @@
           "effect": "applied"
         }
       ],
-      "facts": {}
+      "facts": {},
+      "clarificationResults": []
     },
     "effective": {
-      "schemaVersion": "2.0-draft.6",
+      "schemaVersion": "3.0",
       "coverage": "complete",
       "scope": "provided_materials",
       "intents": [

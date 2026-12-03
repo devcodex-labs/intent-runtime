@@ -1,14 +1,14 @@
 import type { JsonObject, JsonValue, SourceRef } from '../contracts/public.js';
 import { IntentError, violation } from '../contracts/errors.js';
 import type { CandidateDraft, CheckedField, CheckedIssue, Observation, NodeDraft } from '../model/candidate.js';
-import type { AnswerFieldEvidence, ClarificationIssueDraft } from '../contracts/clarification.js';
+import type { AnswerFieldEvidence } from '../model/candidate.js';
 import { cloneJson, decodeJson, equalJson, measure, plain } from '../internal/json.js';
 import { tokens, escapeToken } from '../internal/pointer.js';
 import { sourceValue } from '../internal/source.js';
 import { Definition } from './compile.js';
 import { BusinessValidator, proveField, ValidationBudget, type Verdict } from './validate.js';
 
-export function checkFields(draft: CandidateDraft, materials: Record<string, unknown>, schema: Definition | undefined, extension: Definition | undefined, selection: string[], outputExtensions: boolean, validator: BusinessValidator, budget: ValidationBudget, maxBytes: number, maxDepth: number, clarification = false, answerValues: AnswerFieldEvidence[] = []): {values: CheckedField[]; issues: CheckedIssue[]} {
+export function checkFields(draft: CandidateDraft, materials: Record<string, unknown>, schema: Definition | undefined, extension: Definition | undefined, selection: string[], outputExtensions: boolean, validator: BusinessValidator, budget: ValidationBudget, maxBytes: number, maxDepth: number, answerValues: AnswerFieldEvidence[] = []): {values: CheckedField[]; issues: CheckedIssue[]} {
   const messages = draft.messages;
   if (Object.values(messages).some(v => !v.trim())) violation('/messages', 'STRUCTURE');
   const values: CheckedField[] = [], issues: CheckedIssue[] = [];
@@ -50,7 +50,7 @@ export function checkFields(draft: CandidateDraft, materials: Record<string, unk
     if (!q.sources.some(s => ['input', 'context', 'baseline'].includes(s.root))) violation('/issues/' + i, 'SOURCE_INVALID');
     // This check is solely about coordinate admissibility. Scope-specific
     // knowledge, evidence and exact formal aliases still use the checks below.
-    if (clarification && (q as ClarificationIssueDraft).clarification?.target.kind === 'field' && parts.length > 1 &&
+    if (q.clarification?.target.kind === 'field' && parts.length > 1 &&
         (t.container === 'extensions' ? outputExtensions : selection.includes(t.field))) {
       const checked = checkedCoordinates.get(spec) ?? new Set<string>();
       if (!checked.has(t.path)) {
@@ -177,7 +177,7 @@ export function checkFields(draft: CandidateDraft, materials: Record<string, unk
         if (!reported.has(issuePath)) {values.push({...report, path: issuePath}); reported.add(issuePath);}
         // Only an exact alias backed by a surviving, selected and actionable
         // proof can support a formal question. An unknown is a diagnostic.
-        const answerableProof = clarification && modelKeys.length > 0 && selected && code === formalCode && status === formalStatus &&
+        const answerableProof = modelKeys.length > 0 && selected && code === formalCode && status === formalStatus &&
           (formalCode === 'FIELD_REQUIRED_MISSING' && status === 'not_provided' || formalCode === 'FIELD_VALUE_INVALID' && status === 'invalid');
         issues.push({ownerKey: key, issue: {id: `field-${issues.length}`, code: issueCode, category: 'data', message, container, field, path: issuePath, ...(sources.length ? {sourceRefs: cloneJson(sources)} : {})}, ...(modelKeys.length ? {modelKeys} : {}), ...(answerableProof ? {answerableProof: true} : {})});
       };

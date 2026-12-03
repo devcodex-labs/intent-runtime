@@ -11,7 +11,7 @@
         "input": "Look up order 000123. Do not cancel the order."
       },
       "result": {
-        "schemaVersion": "2.0-draft.6",
+        "schemaVersion": "3.0",
         "input": "Look up order 000123. Do not cancel the order.",
         "status": "complete",
         "turn": {
@@ -52,10 +52,11 @@
               "effect": "applied"
             }
           ],
-          "facts": {}
+          "facts": {},
+          "clarificationResults": []
         },
         "effective": {
-          "schemaVersion": "2.0-draft.6",
+          "schemaVersion": "3.0",
           "coverage": "complete",
           "scope": "current_request",
           "intents": [
@@ -114,7 +115,7 @@
         ]
       },
       "result": {
-        "schemaVersion": "2.0-draft.6",
+        "schemaVersion": "3.0",
         "input": "Look up order 000123. Do not cancel the order.",
         "status": "complete",
         "turn": {
@@ -155,10 +156,11 @@
               "effect": "applied"
             }
           ],
-          "facts": {}
+          "facts": {},
+          "clarificationResults": []
         },
         "effective": {
-          "schemaVersion": "2.0-draft.6",
+          "schemaVersion": "3.0",
           "coverage": "complete",
           "scope": "current_request",
           "intents": [
@@ -230,7 +232,7 @@
       "request": {
         "input": "Withdraw the lookup only if the check fails. The check has not run yet; keep everything else.",
         "baseline": {
-          "schemaVersion": "2.0-draft.6",
+          "schemaVersion": "3.0",
           "coverage": "complete",
           "scope": "current_request",
           "intents": [
@@ -266,7 +268,7 @@
         }
       },
       "result": {
-        "schemaVersion": "2.0-draft.6",
+        "schemaVersion": "3.0",
         "input": "Withdraw the lookup only if the check fails. The check has not run yet; keep everything else.",
         "status": "complete",
         "turn": {
@@ -308,10 +310,11 @@
               "conditionId": "constraint-3"
             }
           ],
-          "facts": {}
+          "facts": {},
+          "clarificationResults": []
         },
         "effective": {
-          "schemaVersion": "2.0-draft.6",
+          "schemaVersion": "3.0",
           "coverage": "complete",
           "scope": "provided_materials",
           "intents": [
@@ -381,7 +384,7 @@
         ]
       },
       "result": {
-        "schemaVersion": "2.0-draft.6",
+        "schemaVersion": "3.0",
         "input": "Look up orders 000123 and 000456",
         "status": "complete",
         "turn": {
@@ -423,10 +426,11 @@
               "effect": "applied"
             }
           ],
-          "facts": {}
+          "facts": {},
+          "clarificationResults": []
         },
         "effective": {
-          "schemaVersion": "2.0-draft.6",
+          "schemaVersion": "3.0",
           "coverage": "complete",
           "scope": "current_request",
           "intents": [
@@ -509,7 +513,7 @@
         "input": "Implement the user module with sign-in and registration that can be developed in parallel. Sign-in requires an email verification code and must be enabled only after approval; prefer the existing styles. Do not modify the database anywhere in the module. Deliver Chinese user instructions."
       },
       "result": {
-        "schemaVersion": "2.0-draft.6",
+        "schemaVersion": "3.0",
         "input": "Implement the user module with sign-in and registration that can be developed in parallel. Sign-in requires an email verification code and must be enabled only after approval; prefer the existing styles. Do not modify the database anywhere in the module. Deliver Chinese user instructions.",
         "status": "complete",
         "turn": {
@@ -642,10 +646,11 @@
               "effect": "applied"
             }
           ],
-          "facts": {}
+          "facts": {},
+          "clarificationResults": []
         },
         "effective": {
-          "schemaVersion": "2.0-draft.6",
+          "schemaVersion": "3.0",
           "coverage": "complete",
           "scope": "current_request",
           "intents": [
@@ -756,7 +761,7 @@
       "request": {
         "input": "Withdraw registration and its parallel relationship. Keep sign-in, change the instructions to English, and keep everything else.",
         "baseline": {
-          "schemaVersion": "2.0-draft.6",
+          "schemaVersion": "3.0",
           "coverage": "complete",
           "scope": "current_request",
           "intents": [
@@ -855,7 +860,7 @@
         }
       },
       "result": {
-        "schemaVersion": "2.0-draft.6",
+        "schemaVersion": "3.0",
         "input": "Withdraw registration and its parallel relationship. Keep sign-in, change the instructions to English, and keep everything else.",
         "status": "complete",
         "turn": {
@@ -924,10 +929,11 @@
               "effect": "applied"
             }
           ],
-          "facts": {}
+          "facts": {},
+          "clarificationResults": []
         },
         "effective": {
-          "schemaVersion": "2.0-draft.6",
+          "schemaVersion": "3.0",
           "coverage": "complete",
           "scope": "provided_materials",
           "intents": [
@@ -1060,7 +1066,7 @@
         "fields": "all"
       },
       "result": {
-        "schemaVersion": "2.0-draft.6",
+        "schemaVersion": "3.0",
         "input": "Set VIP=true and discount=15 for order 000123",
         "status": "complete",
         "turn": {
@@ -1086,10 +1092,11 @@
               "effect": "applied"
             }
           ],
-          "facts": {}
+          "facts": {},
+          "clarificationResults": []
         },
         "effective": {
-          "schemaVersion": "2.0-draft.6",
+          "schemaVersion": "3.0",
           "coverage": "complete",
           "scope": "current_request",
           "intents": [
@@ -1215,7 +1222,7 @@
           "isVip"
         ],
         "baseline": {
-          "schemaVersion": "2.0-draft.6",
+          "schemaVersion": "3.0",
           "coverage": "complete",
           "scope": "current_request",
           "intents": [
@@ -1243,7 +1250,7 @@
         }
       },
       "result": {
-        "schemaVersion": "2.0-draft.6",
+        "schemaVersion": "3.0",
         "input": "Change this order to non-VIP; keep everything else",
         "status": "complete",
         "turn": {
@@ -1269,10 +1276,11 @@
               "effect": "applied"
             }
           ],
-          "facts": {}
+          "facts": {},
+          "clarificationResults": []
         },
         "effective": {
-          "schemaVersion": "2.0-draft.6",
+          "schemaVersion": "3.0",
           "coverage": "complete",
           "scope": "provided_materials",
           "intents": [
@@ -1401,7 +1409,7 @@
           "discount"
         ],
         "baseline": {
-          "schemaVersion": "2.0-draft.6",
+          "schemaVersion": "3.0",
           "coverage": "complete",
           "scope": "provided_materials",
           "intents": [
@@ -1448,7 +1456,7 @@
         }
       },
       "result": {
-        "schemaVersion": "2.0-draft.6",
+        "schemaVersion": "3.0",
         "input": "Change the discount to 5",
         "status": "complete",
         "turn": {
@@ -1474,10 +1482,11 @@
               "effect": "applied"
             }
           ],
-          "facts": {}
+          "facts": {},
+          "clarificationResults": []
         },
         "effective": {
-          "schemaVersion": "2.0-draft.6",
+          "schemaVersion": "3.0",
           "coverage": "complete",
           "scope": "provided_materials",
           "intents": [
@@ -1575,7 +1584,7 @@
           "discount"
         ],
         "baseline": {
-          "schemaVersion": "2.0-draft.6",
+          "schemaVersion": "3.0",
           "coverage": "complete",
           "scope": "provided_materials",
           "intents": [
@@ -1603,7 +1612,7 @@
         }
       },
       "result": {
-        "schemaVersion": "2.0-draft.6",
+        "schemaVersion": "3.0",
         "input": "Withdraw the discount parameter requirement; keep VIP and the order ID unchanged",
         "status": "complete",
         "turn": {
@@ -1629,10 +1638,11 @@
               "effect": "applied"
             }
           ],
-          "facts": {}
+          "facts": {},
+          "clarificationResults": []
         },
         "effective": {
-          "schemaVersion": "2.0-draft.6",
+          "schemaVersion": "3.0",
           "coverage": "complete",
           "scope": "provided_materials",
           "intents": [
@@ -1700,7 +1710,7 @@
         ]
       },
       "result": {
-        "schemaVersion": "2.0-draft.6",
+        "schemaVersion": "3.0",
         "input": "The order ID is 000123.",
         "status": "complete",
         "turn": {
@@ -1710,10 +1720,11 @@
           "changes": [],
           "facts": {
             "orderId": "000123"
-          }
+          },
+          "clarificationResults": []
         },
         "effective": {
-          "schemaVersion": "2.0-draft.6",
+          "schemaVersion": "3.0",
           "coverage": "complete",
           "scope": "current_request",
           "intents": [],
@@ -1768,7 +1779,7 @@
         }
       },
       "result": {
-        "schemaVersion": "2.0-draft.6",
+        "schemaVersion": "3.0",
         "input": "Look up this order. Do not cancel the order.",
         "status": "complete",
         "turn": {
@@ -1809,10 +1820,11 @@
               "effect": "applied"
             }
           ],
-          "facts": {}
+          "facts": {},
+          "clarificationResults": []
         },
         "effective": {
-          "schemaVersion": "2.0-draft.6",
+          "schemaVersion": "3.0",
           "coverage": "complete",
           "scope": "provided_materials",
           "intents": [
@@ -1876,7 +1888,7 @@
         "input": "Adopt the third proposal, but the proposal list is not supplied. Do not modify code yet."
       },
       "result": {
-        "schemaVersion": "2.0-draft.6",
+        "schemaVersion": "3.0",
         "input": "Adopt the third proposal, but the proposal list is not supplied. Do not modify code yet.",
         "status": "partial",
         "turn": {
@@ -1917,10 +1929,11 @@
               "effect": "applied"
             }
           ],
-          "facts": {}
+          "facts": {},
+          "clarificationResults": []
         },
         "effective": {
-          "schemaVersion": "2.0-draft.6",
+          "schemaVersion": "3.0",
           "coverage": "partial",
           "scope": "current_request",
           "intents": [
@@ -1985,7 +1998,16 @@
               {
                 "question": "Please provide the content of the third proposal."
               }
-            ]
+            ],
+            "clarification": {
+              "target": {
+                "kind": "reference",
+                "intentId": "intent-10",
+                "referenceId": "reference-1"
+              },
+              "basis": "proposed",
+              "questionIndex": 0
+            }
           }
         ],
         "inferences": []
@@ -2000,7 +2022,7 @@
       "request": {
         "input": "The third proposal is email verification. Adopt it and still do not modify code.",
         "baseline": {
-          "schemaVersion": "2.0-draft.6",
+          "schemaVersion": "3.0",
           "coverage": "partial",
           "scope": "current_request",
           "intents": [
@@ -2065,13 +2087,22 @@
                 {
                   "question": "Please provide the content of the third proposal."
                 }
-              ]
+              ],
+              "clarification": {
+                "target": {
+                  "kind": "reference",
+                  "intentId": "intent-10",
+                  "referenceId": "reference-1"
+                },
+                "basis": "proposed",
+                "questionIndex": 0
+              }
             }
           ]
         }
       },
       "result": {
-        "schemaVersion": "2.0-draft.6",
+        "schemaVersion": "3.0",
         "input": "The third proposal is email verification. Adopt it and still do not modify code.",
         "status": "complete",
         "turn": {
@@ -2097,10 +2128,11 @@
               "effect": "applied"
             }
           ],
-          "facts": {}
+          "facts": {},
+          "clarificationResults": []
         },
         "effective": {
-          "schemaVersion": "2.0-draft.6",
+          "schemaVersion": "3.0",
           "coverage": "complete",
           "scope": "provided_materials",
           "intents": [
@@ -2146,7 +2178,7 @@
         "input": "Implement sign-in using SMS or email verification; the method is not decided yet. Do not modify code yet."
       },
       "result": {
-        "schemaVersion": "2.0-draft.6",
+        "schemaVersion": "3.0",
         "input": "Implement sign-in using SMS or email verification; the method is not decided yet. Do not modify code yet.",
         "status": "partial",
         "turn": {
@@ -2187,10 +2219,11 @@
               "effect": "applied"
             }
           ],
-          "facts": {}
+          "facts": {},
+          "clarificationResults": []
         },
         "effective": {
-          "schemaVersion": "2.0-draft.6",
+          "schemaVersion": "3.0",
           "coverage": "partial",
           "scope": "current_request",
           "intents": [
@@ -2267,7 +2300,19 @@
                   "email"
                 ]
               }
-            ]
+            ],
+            "clarification": {
+              "target": {
+                "kind": "proposedValue",
+                "owner": {
+                  "kind": "intent",
+                  "id": "intent-11"
+                },
+                "label": "Sign-in method"
+              },
+              "basis": "proposed",
+              "questionIndex": 0
+            }
           }
         ],
         "inferences": []
@@ -2282,7 +2327,7 @@
       "request": {
         "input": "Choose the second option and keep the other requirements",
         "baseline": {
-          "schemaVersion": "2.0-draft.6",
+          "schemaVersion": "3.0",
           "coverage": "partial",
           "scope": "current_request",
           "intents": [
@@ -2359,13 +2404,25 @@
                     "email"
                   ]
                 }
-              ]
+              ],
+              "clarification": {
+                "target": {
+                  "kind": "proposedValue",
+                  "owner": {
+                    "kind": "intent",
+                    "id": "intent-11"
+                  },
+                  "label": "Sign-in method"
+                },
+                "basis": "proposed",
+                "questionIndex": 0
+              }
             }
           ]
         }
       },
       "result": {
-        "schemaVersion": "2.0-draft.6",
+        "schemaVersion": "3.0",
         "input": "Choose the second option and keep the other requirements",
         "status": "complete",
         "turn": {
@@ -2391,10 +2448,11 @@
               "effect": "applied"
             }
           ],
-          "facts": {}
+          "facts": {},
+          "clarificationResults": []
         },
         "effective": {
-          "schemaVersion": "2.0-draft.6",
+          "schemaVersion": "3.0",
           "coverage": "complete",
           "scope": "provided_materials",
           "intents": [
@@ -2443,7 +2501,7 @@
         }
       },
       "result": {
-        "schemaVersion": "2.0-draft.6",
+        "schemaVersion": "3.0",
         "input": "Analyze this service. It may be the order service, but I have not confirmed that.",
         "status": "partial",
         "turn": {
@@ -2469,10 +2527,11 @@
               "effect": "applied"
             }
           ],
-          "facts": {}
+          "facts": {},
+          "clarificationResults": []
         },
         "effective": {
-          "schemaVersion": "2.0-draft.6",
+          "schemaVersion": "3.0",
           "coverage": "partial",
           "scope": "current_request",
           "intents": [
@@ -2559,7 +2618,7 @@
         "fields": "all"
       },
       "result": {
-        "schemaVersion": "2.0-draft.6",
+        "schemaVersion": "3.0",
         "input": "Set the order parameters: amount=-5 and note is explicitly null. The ID is not provided, the address is still unknown, and pickup information does not apply.",
         "status": "complete",
         "turn": {
@@ -2585,10 +2644,11 @@
               "effect": "applied"
             }
           ],
-          "facts": {}
+          "facts": {},
+          "clarificationResults": []
         },
         "effective": {
-          "schemaVersion": "2.0-draft.6",
+          "schemaVersion": "3.0",
           "coverage": "complete",
           "scope": "current_request",
           "intents": [
@@ -2739,7 +2799,7 @@
         }
       },
       "result": {
-        "schemaVersion": "2.0-draft.6",
+        "schemaVersion": "3.0",
         "input": "Generate an internal report",
         "status": "complete",
         "turn": {
@@ -2765,10 +2825,11 @@
               "effect": "applied"
             }
           ],
-          "facts": {}
+          "facts": {},
+          "clarificationResults": []
         },
         "effective": {
-          "schemaVersion": "2.0-draft.6",
+          "schemaVersion": "3.0",
           "coverage": "complete",
           "scope": "current_request",
           "intents": [
@@ -2830,6 +2891,110 @@
             ]
           }
         ]
+      }
+    },
+    {
+      "slug": "local-answer",
+      "title": "Settle an order ID answer without text",
+      "config": {
+        "language": "en",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "orderId": {
+              "type": "string",
+              "pattern": "^[0-9]+$"
+            }
+          }
+        }
+      },
+      "request": {
+        "fields": [
+          "orderId"
+        ],
+        "clarification": {
+          "scopeRef": "orders",
+          "bindings": [
+            {
+              "ref": "order-id",
+              "revision": 1,
+              "origin": "declared",
+              "state": "pending",
+              "target": {
+                "kind": "field",
+                "location": {
+                  "container": "facts",
+                  "intentId": null,
+                  "field": "orderId",
+                  "path": "/orderId"
+                }
+              },
+              "issue": {
+                "category": "data",
+                "code": "FIELD_REQUIRED_MISSING"
+              },
+              "answerForm": {
+                "kind": "open"
+              }
+            }
+          ],
+          "responses": [
+            {
+              "kind": "value",
+              "ref": "order-id",
+              "revision": 1,
+              "value": "000123"
+            }
+          ]
+        }
+      },
+      "result": {
+        "schemaVersion": "3.0",
+        "status": "partial",
+        "effective": {
+          "schemaVersion": "3.0",
+          "scope": "current_request",
+          "coverage": "unavailable",
+          "intents": [],
+          "constraints": [],
+          "relations": [],
+          "unresolved": []
+        },
+        "turn": {
+          "kind": "answer",
+          "changes": [],
+          "intentIds": [],
+          "facts": {
+            "orderId": "000123"
+          },
+          "clarificationResults": [
+            {
+              "answerRef": {
+                "kind": "answer",
+                "scopeRef": "orders",
+                "ref": "order-id",
+                "revision": 1
+              },
+              "status": "resolved",
+              "fieldEffect": {
+                "fieldResultPointer": "/fieldResults/0",
+                "valuePointer": "/turn/facts/orderId"
+              }
+            }
+          ]
+        },
+        "fieldResults": [
+          {
+            "container": "facts",
+            "intentId": null,
+            "field": "orderId",
+            "path": "/orderId",
+            "status": "present",
+            "trigger": "selection"
+          }
+        ],
+        "issues": [],
+        "inferences": []
       }
     }
   ]

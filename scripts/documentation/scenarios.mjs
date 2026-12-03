@@ -6,7 +6,7 @@ const src = {root: 'input', pointer: ''};
 const change = (key, operation = 'add', targetKind = 'intent') => ({operation, effect: 'applied', targetKind, targetKey: key, conditionKey: null, description: operation === 'add' ? '新增本轮明确请求' : operation === 'withdraw' ? '撤回所指目标' : '只修改本轮指定内容', sources: [src], deltaHints: []});
 const node = (key, action, target, parentKey = null) => ({key, parentKey, priorRef: null, domain: null, action, target, goal: action + target, understanding: 'clear', optional: null, expectedOutput: [], sources: [src]});
 function draft(nodes = [node('order', '查询', '订单000123')]) {
-  return {version: 'candidate-2', kind: 'request', normalizedInput: '', relatedKeys: nodes.map(n => n.key), historyCoverage: 'complete', usedHistory: false,
+  return {version: 'candidate-3', kind: 'request', normalizedInput: '', relatedKeys: nodes.map(n => n.key), historyCoverage: 'complete', usedHistory: false,
     messages: {changed: '用户改变了原值，不提取未选择的替代值。', notApplicable: '字段不适用于当前目标。', noValue: '未提供确定值。', noDeclaration: '没有可用于本轮校验的声明。', explicitNull: '用户明确提供null且声明允许。', invalid: '提供值违反声明规则。', open: '本地策略不能建立完整证明。', mixed: '缺少依赖，可能分支的结果不同。', semanticUnknown: '材料不足以确认字段描述关系。', unresolved: '当前材料不足，需要澄清。', relationConflict: '明确先后要求相互冲突。'},
     nodes, constraints: [], references: [], relations: [], priorTargets: [], changes: nodes.map(n => change(n.key)), observations: [], issues: [], inferences: [], evidence: [], suggestions: []};
 }
@@ -26,7 +26,9 @@ export async function buildScenarios({Intent}, locale = 'zh') {
   async function run(slug, title, config, request, candidate, check) {
     if (locale === 'en') {title = english(title); config = english(config); request = english(request); candidate = english(candidate);}
     const language = locale === 'en' ? 'en' : 'zh-CN';
-    const intent = new Intent({...config, language, executor: {id: 'documentation-language-fixture', async generate() {return {outcome: 'complete', text: JSON.stringify({...candidate, normalizedInput: request.input})};}}});
+    const intent = new Intent({...config, language, ...(candidate ? {executor: {id: 'documentation-language-fixture', async generate() {
+      return {outcome: 'complete', text: JSON.stringify({...candidate, normalizedInput: request.input})};
+    }}} : {})});
     try {
       const result = await intent.parse(request); check?.(result);
       cases.push({slug, title, config: {language, ...config}, request, result});
@@ -91,14 +93,14 @@ export async function buildScenarios({Intent}, locale = 'zh') {
   const unclear = draft([node('proposal', '采用', '第三个方案')]); unclear.nodes[0].understanding = 'ambiguous';
   unclear.constraints = [constraint('no-code', null, 'prohibition', '先不修改代码')]; unclear.changes.push(change('no-code', 'add', 'constraint'));
   unclear.references = [{key: 'proposal-ref', ownerKey: 'proposal', priorRef: null, kind: 'entity', intentKey: null, entityRef: null, resolved: false, description: '未提供列表中的第三个方案', sources: [src]}];
-  unclear.issues = [{key: 'proposal', ownerKey: 'proposal', fieldTarget: null, code: 'AMBIGUOUS_REFERENCE', category: 'ambiguity', message: '未提供方案列表，不能确定第三个方案。', sources: [src], candidates: [], questions: [{question: '请提供第三个方案的内容。', optionKeys: []}]}];
+  unclear.issues = [{key: 'proposal', ownerKey: 'proposal', fieldTarget: null, code: 'AMBIGUOUS_REFERENCE', category: 'ambiguity', message: '未提供方案列表，不能确定第三个方案。', sources: [src], candidates: [], questions: [{key: 'question', question: '请提供第三个方案的内容。', optionKeys: []}], clarification: {questionKey: 'question', target: {kind: 'reference', referenceKey: 'proposal-ref'}}}];
   const pending = await run('ambiguity', '对象不明时澄清', {}, {input: '采用第三个方案，但方案列表未提供；先不修改代码'}, unclear, r => assert.equal(r.status, 'partial'));
   const answer = draft([node('proposal', '采用', '邮箱验证码方案')]); answer.kind = 'answer'; answer.usedHistory = true; answer.nodes[0].priorRef = {root: 'baseline', pointer: '/intents/0'}; answer.changes = [change('proposal', 'modify')];
   answer.constraints = structuredClone(unclear.constraints); answer.constraints[0].priorRef = {root: 'baseline', pointer: '/constraints/0'};
   await run('answer', '回答澄清仍保留禁止事项', {}, {input: '第三个方案就是邮箱验证码方案，采用它，仍不修改代码', baseline: pending.effective, context: {previousIssues: pending.issues}}, answer, r => {assert.equal(r.issues.length, 0); assert.equal(r.effective.constraints[0].kind, 'prohibition');});
 
   const choices = draft([node('login', '实现', '登录')]); choices.nodes[0].understanding = 'ambiguous'; choices.constraints = [constraint('no-code', null, 'prohibition', '先不修改代码')]; choices.changes.push(change('no-code', 'add', 'constraint'));
-  choices.issues = [{key: 'method', ownerKey: 'login', fieldTarget: null, code: 'AMBIGUOUS_REFERENCE', category: 'ambiguity', message: '登录方式有两个未确认选项。', sources: [src], candidates: [{key: 'sms', description: '短信验证码', intentKey: null, sources: [src]}, {key: 'email', description: '邮箱验证码', intentKey: null, sources: [src]}], questions: [{question: '选择哪种登录方式？', optionKeys: ['sms', 'email']}]}];
+  choices.issues = [{key: 'method', ownerKey: 'login', fieldTarget: null, code: 'AMBIGUOUS_REFERENCE', category: 'ambiguity', message: '登录方式有两个未确认选项。', sources: [src], candidates: [{key: 'sms', description: '短信验证码', intentKey: null, sources: [src]}, {key: 'email', description: '邮箱验证码', intentKey: null, sources: [src]}], questions: [{key: 'question', question: '选择哪种登录方式？', optionKeys: ['sms', 'email']}], clarification: {questionKey: 'question', target: {kind: 'proposedValue', owner: {kind: 'intent'}, label: locale === 'en' ? 'Sign-in method' : '登录方式'}}}];
   const choiceResult = await run('candidates', '调用方材料中的多个候选', {}, {input: '实现登录，短信验证码或邮箱验证码，方式还没确定；先不修改代码'}, choices, r => assert.equal(r.issues[0].candidates.length, 2));
   const chosen = draft([node('login', '实现', '邮箱验证码登录')]); chosen.kind = 'answer'; chosen.usedHistory = true; chosen.nodes[0].priorRef = {root: 'baseline', pointer: '/intents/0'}; chosen.constraints = structuredClone(choices.constraints); chosen.constraints[0].priorRef = {root: 'baseline', pointer: '/constraints/0'}; chosen.changes = [change('login', 'modify')];
   await run('chosen', '第二个选项必须有对应材料', {}, {input: '选第二个，其他要求不变', baseline: choiceResult.effective, context: {previousIssues: choiceResult.issues}}, chosen, r => {assert.equal(r.issues.length, 0); assert.equal(r.effective.constraints[0].text, locale === 'en' ? english('先不修改代码') : '先不修改代码');});
@@ -113,5 +115,16 @@ export async function buildScenarios({Intent}, locale = 'zh') {
   options.evidence = [{target: {kind: 'intent', key: 'report', path: '/goal'}, sources: [src]}];
   options.suggestions = [{kind: 'clarification', text: '如需限定篇幅，可补充期望长度。', relatesTo: ['report']}];
   await run('output-options', '扩展标签与输出开关', {extensionSchema: {type: 'object', properties: {audience: {type: 'string', enum: ['internal', 'external']}}}}, {input: '生成内部报告', output: {extensions: true, suggestions: true, evidence: true}}, options, r => {assert.equal(r.effective.intents[0].extensions.audience, 'internal'); assert(r.evidence.length); assert(r.suggestions.length);});
+  await run('local-answer', locale === 'en' ? 'Settle an order ID answer without text' : '无文本结算订单编号答复',
+    {schema: orderSchema}, {fields: ['orderId'], clarification: {scopeRef: 'orders', bindings: [{
+      ref: 'order-id', revision: 1, origin: 'declared', state: 'pending',
+      target: {kind: 'field', location: {container: 'facts', intentId: null, field: 'orderId', path: '/orderId'}},
+      issue: {category: 'data', code: 'FIELD_REQUIRED_MISSING'}, answerForm: {kind: 'open'},
+    }], responses: [{kind: 'value', ref: 'order-id', revision: 1, value: '000123'}]}}, null, result => {
+      assert.equal(Object.hasOwn(result, 'input'), false);
+      assert.deepEqual(result.turn.changes, []);
+      assert.equal(result.turn.facts.orderId, '000123');
+      assert.equal(result.turn.clarificationResults[0].fieldEffect.valuePointer, '/turn/facts/orderId');
+    });
   return readableIds(cases);
 }

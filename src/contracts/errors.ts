@@ -1,4 +1,4 @@
-import type { CandidateViolationCode, IntentErrorCode, IntentErrorOptions, IntentErrorStage, IntentResult, SerializedIntentError, ErrorSerializationOptions } from './public.js';
+import type { CandidateViolationCode, IntentErrorCode, IntentErrorOptions, IntentErrorStage, SerializedIntentError } from './public.js';
 
 const messages: Record<IntentErrorCode, string> = {
   INPUT_INVALID: 'Invalid input.', CONFIG_INVALID: 'Invalid configuration.', FIELD_UNKNOWN: 'Unknown selected field.',
@@ -25,7 +25,6 @@ export class IntentError extends Error {
   readonly code: IntentErrorCode;
   readonly stage: IntentErrorStage;
   readonly details?: IntentErrorOptions['details'];
-  readonly partialResult?: IntentResult;
   override readonly cause?: unknown;
   constructor(code: IntentErrorCode, options: IntentErrorOptions = {}) {
     if (!Object.hasOwn(messages, code)) throw new TypeError('Unknown IntentError code');
@@ -35,10 +34,9 @@ export class IntentError extends Error {
     Object.defineProperty(this, 'cause', { value: options.cause, enumerable: false, writable: false, configurable: false });
   }
   toJSON(): SerializedIntentError { return this.serialize(); }
-  serialize(options: ErrorSerializationOptions = {}): SerializedIntentError {
+  serialize(): SerializedIntentError {
     return { name: 'IntentError', code: this.code, message: this.message, stage: this.stage,
-      ...(this.details ? { details: structuredClone(this.details) } : {}),
-      ...(options.includePartialResult && this.partialResult ? { partialResult: structuredClone(this.partialResult) } : {}) };
+      ...(this.details ? { details: structuredClone(this.details) } : {}) };
   }
 }
 export function fail(code: IntentErrorCode, stage?: IntentErrorStage, path?: string): never {

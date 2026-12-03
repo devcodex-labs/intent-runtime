@@ -217,3 +217,40 @@ before means from precedes to; depends_on means from depends on to; parallel/exc
 Normalize “tomorrow” reliably only with referenceTime. Without a reference, preserve relative time and uncertainty rather than inserting the local date. Retain offsets, units, totals, and per-item quantities.
 
 A field description such as “end time must be after start time” is interpreted by the same model call, followed by format/declarative validation. A known wrong ordering is not a definite usable value. Missing dependencies remain unknown without external lookup. Passing a type check does not establish satisfaction of natural-language constraints.
+
+## Settle a structured reply
+
+This request records a caller-declared root fact and submits its value with the exact revision. The SDK validates and projects the selected field locally. The receipt points to the field report and to the value in turn.facts.
+
+<!-- example: examples/local-answer-en.ts -->
+```ts
+import {Intent, type LocalAnswerRequest} from '@devcodex/intent-runtime';
+
+const intent = new Intent({
+  language: 'en',
+  schema: {type: 'object', properties: {orderId: {type: 'string'}}},
+});
+const request: LocalAnswerRequest = {
+  fields: ['orderId'],
+  clarification: {
+    scopeRef: 'orders',
+    bindings: [{
+      ref: 'order-id',
+      revision: 1,
+      origin: 'declared',
+      state: 'pending',
+      target: {kind: 'field', location: {container: 'facts', intentId: null, field: 'orderId', path: '/orderId'}},
+      issue: {category: 'data', code: 'FIELD_REQUIRED_MISSING'},
+      answerForm: {kind: 'open'},
+    }],
+    responses: [{kind: 'value', ref: 'order-id', revision: 1, value: '000123'}],
+  },
+};
+try {
+  const result = await intent.parse(request);
+  console.log(result.turn.facts.orderId);
+  console.log(result.turn.clarificationResults[0]?.status);
+} finally {
+  await intent.dispose();
+}
+```

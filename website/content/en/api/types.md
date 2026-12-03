@@ -10,7 +10,7 @@ These are the SDK's public declarations. See configuration and API pages for def
 | Context and business values | [JsonObject / JsonValue](#native-results-and-errors) | [Multi-turn](/guide/multi-turn); free-form keys are not a mandatory message format |
 | Business Schema, fields, constraints | [IntentSchema / FieldResult / IntentConstraint](#native-results-and-errors) | [Schema support](/api/schema) |
 | Model API configuration | [ApiExecutorConfig](#api-adapter) | [Model APIs](/integrations/api) |
-| MCP configuration, tools, handoffs | [IntentMcpAdapterConfig / HostTask](#mcp-and-host-handoffs) | [MCP](/api/mcp), [Codex](/integrations/codex) |
+| MCP configuration, tools, handoffs | [IntentMcpAdapterConfig / HostPrepareResult](#mcp-and-host-handoffs) | [MCP](/api/mcp), [Codex](/integrations/codex) |
 | CLI maintenance output | [MaintenanceReport](#maintenance-report) | [Maintenance](/operations/codex) |
 
 Import the types you need rather than copying declarations. Full definitions below stay aligned with public source.
@@ -20,6 +20,8 @@ Import the types you need rather than copying declarations. Full definitions bel
 ## Native, results, and errors
 
 ```ts
+// Public recognition and clarification contract.
+
 export type JsonValue = null | string | number | boolean | JsonValue[] | JsonObject;
 export type JsonObject = { [key: string]: JsonValue };
 
@@ -51,14 +53,26 @@ export type IntentConfig = {
   limits?: Partial<IntentLimits>;
   defaultOutput?: IntentOutputOptions;
 };
-export type IntentParseRequest = {
-  input: string;
+type ParseMaterials = {
   fields?: readonly string[] | 'all';
   context?: object;
   baseline?: EffectiveIntentSnapshot;
   referenceTime?: string;
   output?: IntentOutputOptions;
 };
+export type TextParseRequest = ParseMaterials & {
+  /** @pattern \S */
+  input: string;
+  clarification?: ClarificationMaterials;
+};
+export type LocalAnswerRequest = ParseMaterials & {
+  input?: never;
+  clarification: BindingScope & {
+    bindings: Binding[];
+    responses: [StructuredResponse, ...StructuredResponse[]];
+  };
+};
+export type IntentParseRequest = TextParseRequest | LocalAnswerRequest;
 export type IntentParseOptions = { signal?: AbortSignal };
 
 export type BusinessSemantics = {
@@ -73,7 +87,8 @@ export type BusinessSemantics = {
   }>;
 };
 
-export type IntentContractVersion = '2.0-draft.6';
+export const INTENT_CONTRACT_VERSION = '3.0' as const;
+export type IntentContractVersion = typeof INTENT_CONTRACT_VERSION;
 export type SourceRef = {
   root: 'input' | 'context' | 'baseline' | 'schema' | 'extensionSchema' | 'semantics' | 'referenceTime';
   pointer: string;
@@ -157,6 +172,7 @@ export type EffectiveIntentSnapshot = {
 export type TurnUnderstanding = {
   kind: 'request' | 'amendment' | 'confirmation' | 'rejection' | 'withdrawal' | 'answer' | 'statement' | 'mixed' | 'unclear';
   normalizedInput: string;
+  clarificationResults: ClarificationResult[];
   intentIds: string[];
   changes: IntentChange[];
   facts: JsonObject;
@@ -190,7 +206,66 @@ export type IntentIssue = {
   sourceRefs?: SourceRef[];
   candidates?: IntentCandidate[];
   questions?: Array<{ question: string; optionIds?: string[] }>;
+  clarification?: IssueClarification;
 };
+export type Basis = 'formal' | 'declared' | 'proposed';
+export type Owner = {kind: 'intent' | 'constraint'; id: string} | {kind: 'root'};
+export type FieldAddress = Pick<FieldResult, 'container' | 'intentId' | 'field'>;
+export type FieldLocation = FieldAddress & {path: string};
+type Facet = 'domain' | 'action' | 'target';
+type LocalTarget =
+  | {kind: 'field'; location: FieldLocation}
+  | {kind: 'reference'; intentId: string; referenceId: string}
+  | {kind: 'facet'; intentId: string; facet: Facet}
+  | {kind: 'constraint'; constraintId: string}
+  | {kind: 'proposedValue'; owner: Owner; label: string};
+type SuppliedTarget = {kind: 'supplied'; label: string};
+export type ClarificationTarget = LocalTarget | SuppliedTarget;
+type BindingScope = {
+  /** @minLength 1 */
+  scopeRef: string;
+};
+type ResponseIdentity = {
+  /** @minLength 1 */
+  ref: string;
+  /** @type integer @minimum 1 @maximum 9007199254740991 */
+  revision: number;
+};
+export type BindingRef = BindingScope & ResponseIdentity;
+export type IssueClarification = {
+  basis: Basis;
+  /** @type integer @minimum 0 @maximum 9007199254740991 */
+  questionIndex: number;
+} & (
+  | {target: LocalTarget; binding?: BindingRef}
+  | {target: SuppliedTarget; binding: BindingRef}
+);
+export type AnswerForm = {kind: 'open'} | {
+  kind: 'choice';
+  /** @minItems 1 */
+  options: Array<{
+    /** @minLength 1 */
+    id: string;
+    /** @pattern \S */
+    description: string;
+    value?: JsonValue;
+  }>;
+};
+export type Binding = ResponseIdentity & {
+  target: ClarificationTarget;
+  issue: Pick<IntentIssue, 'code'> & {category: Exclude<IntentIssue['category'], 'context'>};
+  origin: 'issued' | 'declared';
+  state: 'pending' | 'answered' | 'closed';
+  answerForm: AnswerForm;
+  knownValueRef?: SourceRef;
+};
+export type StructuredResponse = ResponseIdentity & ({kind: 'value'; value: JsonValue} | {kind: 'choice'; optionId: string} | {kind: 'decline'});
+export type Response = StructuredResponse | (ResponseIdentity & {kind: 'input'});
+export type ClarificationMaterials = BindingScope & {bindings: Binding[]; responses: Response[]};
+export type AnswerRef = {kind: 'answer'} & BindingRef;
+export type FieldEffect = {fieldResultPointer: string; valuePointer: string};
+export type ClarificationResult = {answerRef: AnswerRef; status: 'resolved' | 'unresolved' | 'declined'; selectedOptionId?: string; fieldEffect?: FieldEffect};
+
 export type IntentInference = {
   target: string;
   candidate?: JsonValue;
@@ -204,11 +279,9 @@ export type IntentSuggestion = {
 };
 export type SourceEvidence = { target: string; sourceRefs: SourceRef[] };
 export type IntentDiagnostics = { durationMs?: number; modelCallCount?: number };
-export type IntentResult = {
+type ResultMaterials = {
   schemaVersion: IntentContractVersion;
-  input: string;
   status: 'complete' | 'partial';
-  turn: TurnUnderstanding;
   effective: EffectiveIntentSnapshot;
   fieldResults: FieldResult[];
   issues: IntentIssue[];
@@ -217,7 +290,12 @@ export type IntentResult = {
   evidence?: SourceEvidence[];
   diagnostics?: IntentDiagnostics;
 };
-
+export type TextIntentResult = ResultMaterials & {input: string; turn: TurnUnderstanding};
+export type LocalAnswerResult = ResultMaterials & {
+  input?: never;
+  turn: Omit<TurnUnderstanding, 'normalizedInput' | 'kind' | 'changes'> & {kind: 'answer'; normalizedInput?: never; changes: []};
+};
+export type IntentResult = TextIntentResult | LocalAnswerResult;
 
 export type IntentErrorCode =
   | 'INPUT_INVALID' | 'CONFIG_INVALID' | 'FIELD_UNKNOWN'
@@ -243,14 +321,12 @@ export type IntentErrorOptions = {
   details?: IntentErrorDetails;
   cause?: unknown;
 };
-export type ErrorSerializationOptions = { includePartialResult?: boolean };
 export type SerializedIntentError = {
   name: 'IntentError';
   code: IntentErrorCode;
   message: string;
   stage: IntentErrorStage;
   details?: IntentErrorDetails;
-  partialResult?: IntentResult;
 };
 
 
@@ -267,7 +343,6 @@ export interface ModelExecutor {
   readonly id: string;
   generate(request: ModelRequest): Promise<ModelReply>;
 }
-
 ```
 
 <span id="responses-适配器" aria-hidden="true"></span>
@@ -301,6 +376,8 @@ export interface IntentMcpAdapter {readonly tools: readonly IntentMcpToolDefinit
 export type IntentMcpParseRequest = IntentParseRequest & {instance?: string};
 export type HostPrepareRequest = IntentMcpParseRequest;
 export type HostTask = {kind: 'model_task'; requestId: string; submissionToken: string; instructions: string; input: JsonObject; outputSchema: JsonObject};
+export type HostLocalResult = {kind: 'local_result'; result: LocalAnswerResult};
+export type HostPrepareResult = HostTask | HostLocalResult;
 export type HostAcceptRequest = {requestId: string; submissionToken: string; candidateText: string};
 export type HostCancelRequest = {requestId: string; reason?: 'cancelled' | 'refusal' | 'incomplete'};
 export type HostCancelReply = {requestId: string; status: 'cancelled' | 'already_cancelled' | 'already_completed'};

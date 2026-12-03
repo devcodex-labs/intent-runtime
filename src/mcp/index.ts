@@ -3,8 +3,10 @@ import type { Intent } from '../intent.js';
 import type { IntentParseRequest, IntentParseOptions, IntentConfig, JsonObject, IntentResult } from '../contracts/public.js';
 import { IntentError } from '../contracts/errors.js';
 import { intentAccess, type RecognitionLease } from '../core/access.js';
-import { INTENT_RESULT_SCHEMA, BASELINE_SCHEMA } from '../contracts/generated.js';
+import { INTENT_RESULT_SCHEMA, TEXT_RESULT_SCHEMA, MCP_PARSE_SCHEMA, HOST_PREPARE_SCHEMA } from '../contracts/generated.js';
 import { cloneJson, plain } from '../internal/json.js';
+import type {HostPrepareResult, HostTask} from './contracts.js';
+export type * from './contracts.js';
 import { MCP_TOOL_NAMES, MCP_TOOL_NAMES_BY_MODE } from './tool-names.js';
 
 export type IntentMcpProtocolVersion = '2025-06-18' | '2025-11-25' | '2026-07-28';
@@ -15,9 +17,6 @@ export type IntentMcpToolDefinition = {name: string; description: string; inputS
 export type IntentMcpToolResult = {resultType?: 'complete'; content: Array<{type: 'text'; text: string}>; structuredContent?: JsonObject; isError: boolean};
 export interface IntentMcpSession {callTool(name: string, args: unknown, options?: IntentParseOptions): Promise<IntentMcpToolResult | undefined>; close(): Promise<void>}
 export interface IntentMcpAdapter {readonly tools: readonly IntentMcpToolDefinition[]; connect(options: IntentMcpConnectOptions): IntentMcpSession; close(): Promise<void>}
-export type IntentMcpParseRequest = IntentParseRequest & {instance?: string};
-export type HostPrepareRequest = IntentMcpParseRequest;
-export type HostTask = {kind: 'model_task'; requestId: string; submissionToken: string; instructions: string; input: JsonObject; outputSchema: JsonObject};
 export type HostAcceptRequest = {requestId: string; submissionToken: string; candidateText: string};
 export type HostCancelRequest = {requestId: string; reason?: 'cancelled' | 'refusal' | 'incomplete'};
 export type HostCancelReply = {requestId: string; status: 'cancelled' | 'already_cancelled' | 'already_completed'};
@@ -26,7 +25,7 @@ export type IntentMcpServerConfig = {mode?: IntentMcpMode; instances: Record<str
 type HostRecord = {id: string; token: string; state: 'waiting' | 'validating' | 'completed' | 'cancelled'; session: Session;
   lease?: RecognitionLease; text?: string; result?: IntentResult; error?: IntentError; pending?: Promise<IntentResult>; bytes?: number};
 const versions = ['2025-06-18', '2025-11-25', '2026-07-28'];
-const requestKeys = ['instance', 'input', 'fields', 'context', 'baseline', 'referenceTime', 'output'];
+const requestKeys = ['instance', 'input', 'fields', 'context', 'baseline', 'referenceTime', 'output', 'clarification'];
 function data(input: unknown, keys: string[], code: 'INPUT_INVALID' | 'CONFIG_INVALID', stage: 'input' | 'transport' = 'input'): Record<string, unknown> {
   const bad = (): never => {throw new IntentError(code, {stage: code === 'CONFIG_INVALID' ? 'transport' : stage});};
   if (!plain(input)) return bad();
@@ -34,7 +33,7 @@ function data(input: unknown, keys: string[], code: 'INPUT_INVALID' | 'CONFIG_IN
   for (const key of Reflect.ownKeys(input)) {
     const d = Object.getOwnPropertyDescriptor(input, key);
     if (typeof key !== 'string' || !keys.includes(key) || !d || !('value' in d) || !d.enumerable) return bad();
-    if (d.value !== undefined) result[key] = d.value;
+    if (d.value !== undefined || key === 'input') result[key] = d.value;
   }
   return result;
 }
@@ -62,13 +61,14 @@ class Adapter implements IntentMcpAdapter {
       intentAccess.get(d.value)!.assertAvailable(this.mode === 'executor'); this.instances.set(key, d.value);
     }
     if (!this.instances.size) throw new IntentError('CONFIG_INVALID', {stage: 'transport'});
-    const parseSchema = objectSchema({instance: {type: 'string', enum: [...this.instances.keys()]}, input: {type: 'string'}, fields: {anyOf: [{const: 'all'}, {type: 'array', items: {type: 'string'}}]}, context: {type: 'object', additionalProperties: true}, baseline: cloneJson(BASELINE_SCHEMA) as unknown as JsonObject, referenceTime: {type: 'string'}, output: objectSchema(Object.fromEntries(['suggestions', 'evidence', 'diagnostics', 'extensions'].map(k => [k, {type: 'boolean'}])), [])}, ['input']);
-    parseSchema.definitions = cloneJson(BASELINE_SCHEMA.definitions) as unknown as JsonObject;
-    const taskSchema = objectSchema({kind: {const: 'model_task'}, requestId: {type: 'string'}, submissionToken: {type: 'string'}, instructions: {type: 'string'}, input: {type: 'object', additionalProperties: true}, outputSchema: {type: 'object', additionalProperties: true}}, ['kind', 'requestId', 'submissionToken', 'instructions', 'input', 'outputSchema']);
+    const parseSchema = cloneJson(MCP_PARSE_SCHEMA) as unknown as JsonObject;
+    for (const shape of parseSchema.anyOf as JsonObject[]) {
+      ((shape.properties as JsonObject).instance as JsonObject).enum = [...this.instances.keys()];
+    }
     const description = 'Structure only caller-supplied intent; never execute business operations. ';
     this.tools = freeze(this.mode === 'executor' ? [{name: this.prefix + MCP_TOOL_NAMES.parse, description: description + 'Generate and validate one result with the configured executor.', inputSchema: parseSchema, outputSchema: cloneJson(INTENT_RESULT_SCHEMA) as unknown as JsonObject}] : [
-      {name: this.prefix + MCP_TOOL_NAMES.prepare, description: description + 'Prepare a candidate task for the CURRENT host model; no independent model is called.', inputSchema: parseSchema, outputSchema: taskSchema},
-      {name: this.prefix + MCP_TOOL_NAMES.accept, description: description + 'Validate the current host candidate using the same recognition core.', inputSchema: objectSchema({requestId: {type: 'string'}, submissionToken: {type: 'string'}, candidateText: {type: 'string'}}, ['requestId', 'submissionToken', 'candidateText']), outputSchema: cloneJson(INTENT_RESULT_SCHEMA) as unknown as JsonObject},
+      {name: this.prefix + MCP_TOOL_NAMES.prepare, description: description + 'Prepare a candidate task for text, or settle structured replies locally.', inputSchema: parseSchema, outputSchema: cloneJson(HOST_PREPARE_SCHEMA) as unknown as JsonObject},
+      {name: this.prefix + MCP_TOOL_NAMES.accept, description: description + 'Validate the current host candidate using the same recognition core.', inputSchema: objectSchema({requestId: {type: 'string'}, submissionToken: {type: 'string'}, candidateText: {type: 'string'}}, ['requestId', 'submissionToken', 'candidateText']), outputSchema: cloneJson(TEXT_RESULT_SCHEMA) as unknown as JsonObject},
       {name: this.prefix + MCP_TOOL_NAMES.cancel, description: description + 'End only this short recognition handoff.', inputSchema: objectSchema({requestId: {type: 'string'}, reason: {enum: ['cancelled', 'refusal', 'incomplete']}}, ['requestId']), outputSchema: objectSchema({requestId: {type: 'string'}, status: {enum: ['cancelled', 'already_cancelled', 'already_completed']}}, ['requestId', 'status'])},
     ]);
   }
@@ -98,7 +98,7 @@ class Session implements IntentMcpSession {
   readonly controllers = new Set<AbortController>();
   closed = false;
   constructor(private readonly adapter: Adapter, private readonly version: IntentMcpProtocolVersion) {}
-  private envelope(value: IntentResult | HostTask | HostCancelReply): IntentMcpToolResult {
+  private envelope(value: IntentResult | HostPrepareResult | HostCancelReply): IntentMcpToolResult {
     return {...(this.version === '2026-07-28' ? {resultType: 'complete' as const} : {}), content: [{type: 'text', text: JSON.stringify(value)}], structuredContent: cloneJson(value) as unknown as JsonObject, isError: false};
   }
   private error(error: IntentError): IntentMcpToolResult {return {...(this.version === '2026-07-28' ? {resultType: 'complete' as const} : {}), content: [{type: 'text', text: JSON.stringify({error: error.toJSON()})}], isError: true};}
@@ -115,22 +115,34 @@ class Session implements IntentMcpSession {
       if (instanceName !== undefined && typeof instanceName !== 'string') throw new IntentError('INPUT_INVALID');
       const instance = instanceName === undefined && this.adapter.instances.size === 1 ? this.adapter.instances.values().next().value : this.adapter.instances.get(instanceName as string);
       if (!instance) throw new IntentError('INPUT_INVALID'); delete request.instance;
-      if (name === this.adapter.prefix + MCP_TOOL_NAMES.prepare) {
-        const lease = intentAccess.get(instance)!.prepare(request as unknown as IntentParseRequest, signal ? {signal} : {});
-        const record: HostRecord = {id: randomUUID(), token: randomUUID(), state: 'waiting', session: this, lease};
-        const task: HostTask = {kind: 'model_task', requestId: record.id, submissionToken: record.token, instructions: lease.request.instructions, input: lease.request.input, outputSchema: lease.request.outputSchema as JsonObject};
-        let response: IntentMcpToolResult;
-        try {lease.measureTask(task); response = this.envelope(task); lease.assertActive();} catch (error) {lease.close(); throw error;}
-        this.records.set(record.id, record);
-        lease.terminated.then(error => {if (record.state === 'waiting' || record.state === 'validating') this.end(record, error);});
-        return response;
-      }
       const controller = new AbortController(), abort = () => controller.abort();
       if (signal?.aborted) controller.abort(); else signal?.addEventListener('abort', abort, {once: true});
       this.controllers.add(controller);
-      try {return this.envelope(await instance.parse(request as unknown as IntentParseRequest, {signal: controller.signal}));}
-      finally {signal?.removeEventListener('abort', abort); this.controllers.delete(controller);}
+      try {
+        const parseRequest = request as unknown as IntentParseRequest;
+        if (name === this.adapter.prefix + MCP_TOOL_NAMES.prepare) {
+          const prepared = await intentAccess.get(instance)!.prepare(parseRequest, {signal: controller.signal});
+          if (prepared.kind === 'model_task') return this.publishTask(prepared.lease);
+          if (controller.signal.aborted) throw new IntentError('REQUEST_ABORTED');
+          return this.envelope(prepared);
+        }
+        const result = await instance.parse(parseRequest, {signal: controller.signal});
+        if (controller.signal.aborted) throw new IntentError('REQUEST_ABORTED');
+        return this.envelope(result);
+      } finally {signal?.removeEventListener('abort', abort); this.controllers.delete(controller);}
     } catch (cause) {return this.error(cause instanceof IntentError ? cause : new IntentError('INTERNAL_PROCESSING_FAILED', {stage: 'transport'}));}
+  }
+  private publishTask(lease: RecognitionLease): IntentMcpToolResult {
+    const record: HostRecord = {id: randomUUID(), token: randomUUID(), state: 'waiting', session: this, lease};
+    const task: HostTask = {kind: 'model_task', requestId: record.id, submissionToken: record.token, instructions: lease.request.instructions, input: lease.request.input, outputSchema: lease.request.outputSchema as JsonObject};
+    try {
+      lease.measureTask(task);
+      const response = this.envelope(task);
+      lease.assertActive();
+      this.records.set(record.id, record);
+      void lease.terminated.then(error => {if (record.state === 'waiting' || record.state === 'validating') this.end(record, error);});
+      return response;
+    } catch (error) {lease.close(); throw error;}
   }
   private end(record: HostRecord, error: IntentError): void {
     if (record.state === 'completed' || record.state === 'cancelled') return;

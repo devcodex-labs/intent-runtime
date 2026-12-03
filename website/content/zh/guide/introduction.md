@@ -31,4 +31,4 @@ Intent Runtime 将用户意图结构化，供你的应用或 MCP tools 读取。
 
 [选择接入方式](/zh/integrations/index)，或直接在 Node.js 中完成[第一次识别](/zh/guide/quick-start)。
 
-包版本与结果版本为两种标识：npm 包报告其 package version；成功结果和 baseline 的 `schemaVersion` 固定为 `2.0-draft.6`。
+包版本与结果版本为两种标识：npm 包报告其 package version；成功结果和 baseline 的 `schemaVersion` 固定为 `3.0`。

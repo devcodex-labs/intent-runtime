@@ -5,7 +5,7 @@ import { createApiExecutor } from '../src/adapters/api.js';
 import { CANDIDATE_SCHEMA } from '../src/contracts/generated.js';
 import { Intent, IntentError, type ModelRequest } from '../src/index.js';
 import { ContractValidator } from '../src/internal/contracts.js';
-import { draft, src } from './helpers.js';
+import { draft, localOrderAnswer, src } from './helpers.js';
 
 const source = {type: 'object', properties: {root: {type: 'string', enum: ['input', 'context']}, pointer: {type: 'string'}, quote: {type: 'string'}}, required: ['root', 'pointer'], additionalProperties: false};
 const object = (properties: Record<string, object>) => ({type: 'object', properties, required: Object.keys(properties), additionalProperties: false});
@@ -14,7 +14,7 @@ const invalid = (code: string) => (error: unknown) => error instanceof IntentErr
 
 const wireDiagnostic = () => {
   const value = JSON.parse(/would be:\n([^\n]+)/.exec(OPENAI_WIRE_INSTRUCTIONS)![1]!);
-  value.issues = [{key: 'field-claim', ownerKey: 'n1', fieldTarget: {container: 'inputs', field: 'recordId', path: '/recordId'}, category: 'data', code: 'FIELD_VALUE_INVALID', message: 'The declared value is invalid.', sources: [{root: 'input', pointer: '', quote: null}], candidates: [{key: 'local', description: 'A possible correction', intentKey: 'n1', sources: [{root: 'input', pointer: '', quote: null}]}], questions: [{question: 'Which correction?', optionKeys: ['local']}]}];
+  value.issues = [{clarification: null, key: 'field-claim', ownerKey: 'n1', fieldTarget: {container: 'inputs', field: 'recordId', path: '/recordId'}, category: 'data', code: 'FIELD_VALUE_INVALID', message: 'The declared value is invalid.', sources: [{root: 'input', pointer: '', quote: null}], candidates: [{key: 'local', description: 'A possible correction', intentKey: 'n1', sources: [{root: 'input', pointer: '', quote: null}]}], questions: [{key: 'question', question: 'Which correction?', optionKeys: ['local']}]}];
   return value;
 };
 
@@ -252,7 +252,7 @@ for (const protocol of ['responses', 'chat-completions'] as const) test(protocol
       await assert.rejects(invalidIntent.parse({input: 'query'}), (e: unknown) => invalid('RESOURCE_LIMIT')(e) && (e as IntentError).stage === 'validation' && (e as IntentError).details?.limit === 'maxDepth');
     } finally {await invalidIntent.dispose();}
     text = '{}'; await assert.rejects(executor.generate(request(CANDIDATE_SCHEMA)), {code: 'MODEL_OUTPUT_INVALID', stage: 'validation'});
-    const d = draft(['n1']); text = JSON.stringify({...d, nodes: d.nodes.map(n => ({...n, sources: [{root: 'input', pointer: '', quote: null}]})), changes: d.changes.map(c => ({...c, sources: [{root: 'input', pointer: '', quote: null}]}))});
+    const d = draft(['n1']); text = JSON.stringify({...d, answers: null, nodes: d.nodes.map(n => ({...n, sources: [{root: 'input', pointer: '', quote: null}]})), changes: d.changes.map(c => ({...c, sources: [{root: 'input', pointer: '', quote: null}]}))});
     const intent = new Intent({executor, limits: {maxOutputBytes: 100}});
     try {await assert.rejects(intent.parse({input: 'query'}), (e: unknown) => invalid('RESOURCE_LIMIT')(e) && (e as IntentError).details?.limit === 'maxOutputBytes');} finally {await intent.dispose();}
   } finally {globalThis.fetch = fetch;}
@@ -378,4 +378,53 @@ test('canonical core independently rejects a phantom constraint change with a nu
   const intent = new Intent({schema: {type: 'object', properties: {recordId: {type: 'string'}}}, executor: {id: 'canonical-phantom-negative', async generate() {return {outcome: 'complete', text: JSON.stringify(d)};}}});
   try {await assert.rejects(intent.parse({input: 'Show record A12 without deleting it', fields: ['recordId']}), (e: unknown) => invalid('MODEL_OUTPUT_INVALID')(e) && (e as IntentError).details?.violations?.[0]?.path === '/changes/2/targetKey');}
   finally {await intent.dispose();}
+});
+
+
+for (const protocol of ['responses', 'chat-completions'] as const) test(protocol + ' carries exact reply evidence and bypasses transport for local replies', async () => {
+  const originalFetch = globalThis.fetch;
+  const request = localOrderAnswer();
+  const text = 'Select the explicit null option for order ID.';
+  const binding = {...request.clarification.bindings[0]!, answerForm: {kind: 'choice' as const,
+    options: [{id: 'none', description: 'No identifier', value: null}]}};
+  const choice = {...request.clarification, bindings: [binding], responses: [{ref: 'record', revision: 1, kind: 'input' as const}]};
+  const resultValue = wireDiagnostic();
+  Object.assign(resultValue, {kind: 'answer', normalizedInput: text, nodes: [], constraints: [], relatedKeys: [], changes: [], issues: []});
+  resultValue.observations[0] = {...resultValue.observations[0], ownerKey: null, container: 'facts', field: 'orderId', valueJson: 'null'};
+  resultValue.answers = [{
+    answerRef: {kind: 'answer', scopeRef: choice.scopeRef, ref: 'record', revision: 1},
+    field: {ownerKey: null, container: 'facts', field: 'orderId'},
+    interpretation: {explanation: 'The input selects the explicit null option.', optionId: 'none', sources: [{root: 'input', pointer: '', quote: null}]},
+  }];
+  let calls = 0;
+  globalThis.fetch = async (_url, init) => {
+    calls++;
+    const body = JSON.parse(init!.body as string);
+    const material = protocol === 'responses' ? body.input.at(-1).content[0].text : body.messages.at(-1).content;
+    assert.deepEqual(JSON.parse(material).request.clarification, choice);
+    const response = JSON.stringify(resultValue);
+    return new Response(JSON.stringify(protocol === 'responses'
+      ? {status: 'completed', output: [{type: 'message', role: 'assistant', content: [{type: 'output_text', text: response}]}]}
+      : {choices: [{finish_reason: 'stop', message: {role: 'assistant', content: response}}]}));
+  };
+  const intent = new Intent({executor: createApiExecutor({provider: 'openai', protocol, model: 'controlled', apiKey: 'fixture'}),
+    schema: {type: 'object', properties: {orderId: {type: ['string', 'null']}}}});
+  try {
+    const local = await intent.parse(request);
+    assert.equal(local.turn.facts.orderId, '000123');
+    assert.equal(calls, 0);
+    const recognized = await intent.parse({input: text, fields: ['orderId'], clarification: choice});
+    assert.equal(calls, 1);
+    assert.equal(recognized.turn.facts.orderId, null);
+    assert.equal(recognized.fieldResults[0]?.status, 'explicit_null');
+    const receipt = recognized.turn.clarificationResults[0];
+    assert.equal(receipt?.status, 'resolved');
+    assert.equal(receipt?.selectedOptionId, 'none');
+    assert.equal(receipt?.fieldEffect, undefined);
+    assert.deepEqual(recognized.fieldResults[0]?.sourceRefs, [{root: 'input', pointer: ''}]);
+    resultValue.observations[0].valueJson = '"other"';
+    await assert.rejects(intent.parse({input: text, fields: ['orderId'], clarification: choice}), (cause: unknown) =>
+      cause instanceof IntentError && cause.details?.violations?.[0]?.path === '/observations/0/valueJson');
+    assert.equal(calls, 2);
+  } finally {globalThis.fetch = originalFetch; await intent.dispose();}
 });

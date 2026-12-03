@@ -88,7 +88,7 @@ function declarations(source) {
 const blocks = [...typeReference.matchAll(/```ts\n([\s\S]*?)\n```/g)].map(m => m[1]);
 const declared = new Map(blocks.flatMap(declarations));
 let publicDeclarations = 0;
-for (const sourceFile of ['src/adapters/api.ts', 'src/mcp/index.ts']) {
+for (const sourceFile of ['src/adapters/api.ts', 'src/mcp/index.ts', 'src/mcp/contracts.ts']) {
   const source = await readFile(path.join(repo, sourceFile), 'utf8');
   const tree = ts.createSourceFile(sourceFile, source, ts.ScriptTarget.Latest, true);
   for (const node of tree.statements.filter(n => n.modifiers?.some(m => m.kind === ts.SyntaxKind.ExportKeyword))) {
@@ -106,7 +106,7 @@ const commandSource = await readFile(path.join(repo, 'src/cli/index.ts'), 'utf8'
 const flags = new Set([...commandSource.matchAll(/['"](--[a-z-]+)['"]/g)].map(m => m[1]));
 for (const flag of flags) if (!maintenanceDoc.includes(flag)) fail('Missing CLI flag: ' + flag);
 const nativeApi = page('/api/intent');
-for (const name of ['constructor','parse','dispose','toJSON','serialize','includePartialResult','INTENT_RESULT_SCHEMA']) if (!nativeApi.includes(name)) fail('Missing Native API method/option: ' + name);
+for (const name of ['constructor','parse','dispose','toJSON','serialize','INTENT_REQUEST_SCHEMA','INTENT_RESULT_SCHEMA','BASELINE_SCHEMA','CANDIDATE_SCHEMA']) if (!nativeApi.includes(name)) fail('Missing Native API method/option: ' + name);
 const defaults = await readFile(path.join(repo, 'src/intent.ts'), 'utf8');
 const limitBody = /DEFAULT_LIMITS[^\n]+Object\.freeze\(\{([^}]+)\}/.exec(defaults)?.[1];
 if (!limitBody) fail('Cannot locate limit defaults.');

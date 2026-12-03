@@ -4,7 +4,7 @@
 
 Diagnostic regressions must cover both agreement and contradiction with formal proofs, distinct owners and nested paths, multiple semantic problems, and issue/clarification/suggestion references after coalescing. Inference checks must reject business containers and nested-child bypasses while retaining legitimate semantic inference, field evidence and deltas. Controlled fixtures, actual client calls and new provider requests provide separate evidence; a Schema-valid reply alone does not establish semantic correctness.
 
-This documentation describes **Intent Runtime V2**. See [Installation](/guide/installation) for setup. Result and baseline schemaVersion is `2.0-draft.6`, a format identifier independent of the npm package version.
+This documentation describes **Intent Runtime**. See [Installation](/guide/installation) for setup. Result and baseline schemaVersion is `3.0`, a format identifier independent of the npm package version.
 
 <span id="运行环境" aria-hidden="true"></span>
 

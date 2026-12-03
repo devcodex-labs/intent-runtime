@@ -61,3 +61,7 @@ function readOrderIds(result) {
 ## 接下一轮
 
 把本次effective作为baseline可保留目标与身份；事实、问题、候选按需放到context。应用负责结果存储、并发顺序、授权和业务动作，见[多轮对话](/zh/guide/multi-turn)。
+
+### 澄清与局部答复
+
+只有携带 issue.clarification 的问题进入正式答复流程。读取 questions[questionIndex] 及其引用的选项。SDK 根据本轮证据计算依据。局部结果省略 input 和 turn.normalizedInput。读取收据与实际值。继承的完整覆盖和已解决收据仅说明局部结算，应用仍需判断语义和授权。

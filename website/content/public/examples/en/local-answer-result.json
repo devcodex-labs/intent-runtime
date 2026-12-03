@@ -1,0 +1,48 @@
+{
+  "schemaVersion": "3.0",
+  "status": "partial",
+  "effective": {
+    "schemaVersion": "3.0",
+    "scope": "current_request",
+    "coverage": "unavailable",
+    "intents": [],
+    "constraints": [],
+    "relations": [],
+    "unresolved": []
+  },
+  "turn": {
+    "kind": "answer",
+    "changes": [],
+    "intentIds": [],
+    "facts": {
+      "orderId": "000123"
+    },
+    "clarificationResults": [
+      {
+        "answerRef": {
+          "kind": "answer",
+          "scopeRef": "orders",
+          "ref": "order-id",
+          "revision": 1
+        },
+        "status": "resolved",
+        "fieldEffect": {
+          "fieldResultPointer": "/fieldResults/0",
+          "valuePointer": "/turn/facts/orderId"
+        }
+      }
+    ]
+  },
+  "fieldResults": [
+    {
+      "container": "facts",
+      "intentId": null,
+      "field": "orderId",
+      "path": "/orderId",
+      "status": "present",
+      "trigger": "selection"
+    }
+  ],
+  "issues": [],
+  "inferences": []
+}

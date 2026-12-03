@@ -1,4 +1,4 @@
-import type { SourceRef, StructuredIntent, IntentConstraint, IntentRelation, IntentChange, IntentIssue, JsonValue } from '../contracts/public.js';
+import type { SourceRef, StructuredIntent, IntentConstraint, IntentRelation, IntentChange, IntentIssue, JsonValue, BindingRef, AnswerRef, FieldAddress } from '../contracts/public.js';
 
 export interface NodeDraft {
   key: string; parentKey: string | null; priorRef: SourceRef | null;
@@ -41,16 +41,75 @@ export interface CandidateMessages {
   semanticUnknown: string; unresolved: string; relationConflict: string;
 }
 export interface Locator { kind: 'intent' | 'constraint' | 'relation' | 'fact'; key: string | null; path: string }
+type DraftOwner = {kind: 'root' | 'intent'} | {kind: 'constraint';
+  /** @pattern \S */
+  constraintKey: string;
+};
+type DraftLocalTarget =
+  | {kind: 'field'}
+  | {kind: 'reference';
+      /** @pattern \S */
+      referenceKey: string;
+    }
+  | {kind: 'facet'; facet: 'domain' | 'action' | 'target'}
+  | {kind: 'constraint';
+      /** @pattern \S */
+      constraintKey: string;
+    }
+  | {kind: 'proposedValue'; owner: DraftOwner;
+      /** @pattern \S */
+      label: string;
+    };
+type DraftClarification = {
+  /** @pattern \S */
+  questionKey: string;
+} & (
+  | {target: DraftLocalTarget; binding?: BindingRef}
+  | {target: {kind: 'supplied'}; binding: BindingRef}
+);
+export interface ClarificationIssueDraft {
+  key: string;
+  ownerKey: string | null;
+  fieldTarget: FieldTarget | null;
+  code: string;
+  category: IntentIssue['category'];
+  message: string;
+  sources: SourceRef[];
+  candidates: Array<{key: string; description: string; intentKey: string | null; sources: SourceRef[]}>;
+  questions: Array<{
+    /** @pattern \S */
+    key: string;
+    question: string;
+    optionKeys: string[];
+  }>;
+  clarification?: DraftClarification;
+}
+export type AnswerDraft = {
+  answerRef: AnswerRef;
+  field?: {ownerKey: string | null; container: FieldAddress['container']; field: string};
+  interpretation?: {
+    /** @pattern \S */
+    explanation: string;
+    /** @minItems 1 */
+    sources: SourceRef[];
+    /** @minLength 1 */
+    optionId?: string;
+  };
+};
+export type AnswerFieldEvidence = NonNullable<AnswerDraft['field']> & {answerRef: AnswerRef; value: JsonValue};
+
+
+export const CANDIDATE_VERSION = 'candidate-3' as const;
+
 export interface CandidateDraft {
-  version: 'candidate-2'; kind: 'request' | 'amendment' | 'confirmation' | 'rejection' | 'withdrawal' | 'answer' | 'statement' | 'mixed' | 'unclear';
+  version: typeof CANDIDATE_VERSION; kind: 'request' | 'amendment' | 'confirmation' | 'rejection' | 'withdrawal' | 'answer' | 'statement' | 'mixed' | 'unclear';
   normalizedInput: string; relatedKeys: string[]; historyCoverage: 'complete' | 'partial' | 'unavailable'; usedHistory: boolean;
   messages: CandidateMessages;
   nodes: NodeDraft[]; constraints: ConstraintDraft[]; references: ReferenceDraft[]; relations: RelationDraft[];
   priorTargets: Array<{ kind: 'intent' | 'constraint' | 'relation'; key: string; priorRef: SourceRef }>;
   changes: ChangeDraft[]; observations: Observation[];
-  issues: Array<{ key: string; ownerKey: string | null; fieldTarget: FieldTarget | null; code: string; category: IntentIssue['category']; message: string; sources: SourceRef[];
-    candidates: Array<{ key: string; description: string; intentKey: string | null; sources: SourceRef[] }>;
-    questions: Array<{ question: string; optionKeys: string[] }> }>;
+  issues: ClarificationIssueDraft[];
+  answers?: AnswerDraft[];
   inferences: Array<{ target: Locator; candidateJson: string | null; explanation: string; sources: SourceRef[] }>;
   evidence: Array<{ target: Locator; sources: SourceRef[] }>;
   suggestions: Array<{ kind: 'clarification' | 'semantic_improvement' | 'conflict_warning'; text: string; relatesTo: string[] }>;

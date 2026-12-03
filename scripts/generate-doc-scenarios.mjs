@@ -58,7 +58,7 @@ outputs.set('native-request.json', {config: native.config, request: native.reque
 outputs.set('native-result.json', native.result);
 // Both locales derive the host examples from the same scenarios so zh/en stay aligned.
 const clarification = cases.find(c => c.slug === 'ambiguity');
-for (const [stem, example] of [['order', native], ['clarification', clarification]]) {
+for (const [stem, example] of [['order', native], ['clarification', clarification], ['local-answer', cases.find(c => c.slug === 'local-answer')]]) {
   outputs.set(stem + '-request.json', {config: {mode: 'host', instances: {main: example.config}}, request: example.request});
   outputs.set(stem + '-result.json', example.result);
 }

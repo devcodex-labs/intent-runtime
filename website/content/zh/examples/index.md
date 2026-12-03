@@ -194,3 +194,40 @@ before表示from先于to，depends_on表示from依赖to，parallel/exclusive为�
 有referenceTime才可靠规范化“明天”；没有基准时保留相对时间及必要不确定性，不用本机时钟补日期。时间偏移、单位、总量与每项数量应保留。
 
 字段description“结束时间晚于开始时间”由本次模型理解，格式和声明规则再校验。已知顺序错误不能作为确定值；缺依赖时保留unknown，不外查数据。类型验证通过不能证明自然语言约束已经满足。
+
+## 结算结构化答复
+
+示例由调用方登记一个根事实，以精确 revision 提交其值。SDK 在本地验证并投影所选字段，收据同时指向字段报告和 turn.facts 中的实际值。
+
+<!-- example: examples/local-answer.ts -->
+```ts
+import {Intent, type LocalAnswerRequest} from '@devcodex/intent-runtime';
+
+const intent = new Intent({
+  language: 'zh-CN',
+  schema: {type: 'object', properties: {orderId: {type: 'string'}}},
+});
+const request: LocalAnswerRequest = {
+  fields: ['orderId'],
+  clarification: {
+    scopeRef: 'orders',
+    bindings: [{
+      ref: 'order-id',
+      revision: 1,
+      origin: 'declared',
+      state: 'pending',
+      target: {kind: 'field', location: {container: 'facts', intentId: null, field: 'orderId', path: '/orderId'}},
+      issue: {category: 'data', code: 'FIELD_REQUIRED_MISSING'},
+      answerForm: {kind: 'open'},
+    }],
+    responses: [{kind: 'value', ref: 'order-id', revision: 1, value: '000123'}],
+  },
+};
+try {
+  const result = await intent.parse(request);
+  console.log(result.turn.facts.orderId);
+  console.log(result.turn.clarificationResults[0]?.status);
+} finally {
+  await intent.dispose();
+}
+```

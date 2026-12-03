@@ -1,4 +1,4 @@
-import type {AnswerRef, Binding, ClarificationMaterials, ClarificationTarget, FieldAddress, Response, VerifiedBinding} from '../contracts/clarification.js';
+import type {AnswerRef, Binding, BindingRef, ClarificationMaterials, ClarificationTarget, FieldAddress, Response} from '../contracts/public.js';
 import type {EffectiveIntentSnapshot, JsonObject, JsonValue, SourceRef} from '../contracts/public.js';
 import {fail, isAnswerableIssueCode} from '../contracts/errors.js';
 import {plain} from '../internal/json.js';
@@ -7,6 +7,12 @@ import type {CoordinateCheck, KnownNullCheck} from '../schema/runner.js';
 import {indexSnapshot} from './invariants.js';
 
 export type SnapshotIndex = ReturnType<typeof indexSnapshot>;
+// Produced by preflight after verifying the exact target of any known value.
+export type VerifiedBinding = Readonly<Pick<Binding, 'target' | 'issue' | 'origin' | 'state' | 'answerForm'> & {
+  binding: BindingRef;
+  knownValue?: JsonValue;
+}>;
+
 export type AcceptedAnswer = {answerRef: AnswerRef; binding: VerifiedBinding; response: Response; value?: JsonValue; priorValue?: JsonValue; selectedOptionId?: string};
 export type PreparedAnswers = {bindings: VerifiedBinding[]; answers: AcceptedAnswer[]; coordinates: CoordinateCheck[]; knownNulls: KnownNullCheck[]; baseline?: SnapshotIndex};
 

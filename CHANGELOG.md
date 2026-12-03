@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Use a single request, candidate, result and baseline contract across Native, model API and MCP. Successful results and baselines identify format 3.0. Older format records are not automatically migrated.
+- Structured clarification binds an exact issue target, question and reply revision. Results include a receipt for each admitted reply. The SDK supports schema-free text recognition and local settlement of structured replies.
+- MCP host prepare can return a local result without a model lease. Existing transport dates, tool names, ownership and cancellation behavior continue to support current clients.
+
 ## 2.0.4
 
 - Scope the OpenAI strict-output format to the supplied materials. When there are no declared or inherited business fields, prevent invented field observations and keep evidence on the actual result objects.

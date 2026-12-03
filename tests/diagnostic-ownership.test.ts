@@ -38,7 +38,7 @@ test('Merged claims preserve local options, sources and prefixed suggestion refe
   d.issues = ['a', '__proto__', 'issue:a'].map(key => ({
     ...claim(key, 'amount'),
     candidates: [{key: 'same-local-key', description: 'A correction for ' + key, intentKey: 'a', sources: [src]}],
-    questions: [{question: 'Choose for ' + key, optionKeys: ['same-local-key']}],
+    questions: [{key: 'question', question: 'Choose for ' + key, optionKeys: ['same-local-key']}],
   }));
   d.suggestions = d.issues.map(q => ({kind: 'clarification', text: q.key, relatesTo: ['issue:' + q.key, 'intent:a']}));
   const before = JSON.stringify(d), intent = new Intent({schema: numberSchema, limits: {maxValidationChecks: 1}, executor: controlled(() => d)});
@@ -96,7 +96,7 @@ test('Independent nested failure paths coalesce separately and cannot absorb an 
 test('Distinct prose diagnoses and their questions remain distinct on the same field', async () => {
   const d = draft(); d.observations = [observation('end', '09:00'), observation('start', '10:00')];
   d.observations[0]!.semantic = {status: 'invalid', explanation: 'End precedes start and is outside business hours.', sources: [src], dependencies: [{field: 'start', requires: 'value'}]};
-  d.issues = ['order', 'hours'].map(key => ({...claim(key, 'end'), candidates: [{key: 'option', description: key, intentKey: null, sources: [src]}], questions: [{question: key, optionKeys: ['option']}]}));
+  d.issues = ['order', 'hours'].map(key => ({...claim(key, 'end'), candidates: [{key: 'option', description: key, intentKey: null, sources: [src]}], questions: [{key: 'question', question: key, optionKeys: ['option']}]}));
   const intent = new Intent({schema: {type: 'object', properties: {start: {type: 'string'}, end: {type: 'string', description: 'End must follow start and be in business hours.'}}}, executor: controlled(() => d)});
   try {
     const r = await intent.parse({input: 'Start 10:00, end 09:00 outside business hours', fields: 'all'});
@@ -129,7 +129,7 @@ for (const malformed of ['issue-key', 'option-key', 'option-reference']) test('C
   if (malformed !== 'issue-key') {
     d.issues[0]!.candidates = [{key: 'x', description: 'x', intentKey: null, sources: [src]}];
     if (malformed === 'option-key') d.issues[0]!.candidates.push({...d.issues[0]!.candidates[0]!});
-    else d.issues[0]!.questions = [{question: 'Select', optionKeys: ['missing']}];
+    else d.issues[0]!.questions = [{key: 'question', question: 'Select', optionKeys: ['missing']}];
   }
   const intent = new Intent({schema: numberSchema, executor: controlled(() => d)});
   try {await assert.rejects(intent.parse({input: 'amount -1', fields: ['amount']}), {code: 'MODEL_OUTPUT_INVALID'});} finally {await intent.dispose();}

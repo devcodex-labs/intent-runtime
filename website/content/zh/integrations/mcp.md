@@ -218,3 +218,7 @@ executor模式应列出intent_runtime_parse：传入input“查询订单000123�
 ## 参数与协议参考
 
 查阅[Adapter API](/zh/api/mcp#adapter-api)、[工具请求](/zh/api/mcp#intent_runtime_parse)、[成功与错误信封](/zh/api/mcp#成功与错误信封)、[协议与会话](/zh/api/mcp#协议与远程调用)和[完整回复下载](/zh/api/mcp#完整-executor-回复)。
+
+### 结构化答复
+
+executor 的 parse 和 host 的 prepare 接受相同的 Native clarification 请求，纯结构化答复省略 input。executor 直接返回局部 IntentResult。host 返回 {kind: 'local_result', result}，无需租约。带文本的 host prepare 返回模型任务，通过 accept 提交候选。两种请求共享 CLI 配置及工具名。

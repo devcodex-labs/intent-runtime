@@ -11,7 +11,7 @@
         "input": "查询订单000123，不要取消订单"
       },
       "result": {
-        "schemaVersion": "2.0-draft.6",
+        "schemaVersion": "3.0",
         "input": "查询订单000123，不要取消订单",
         "status": "complete",
         "turn": {
@@ -52,10 +52,11 @@
               "effect": "applied"
             }
           ],
-          "facts": {}
+          "facts": {},
+          "clarificationResults": []
         },
         "effective": {
-          "schemaVersion": "2.0-draft.6",
+          "schemaVersion": "3.0",
           "coverage": "complete",
           "scope": "current_request",
           "intents": [
@@ -114,7 +115,7 @@
         ]
       },
       "result": {
-        "schemaVersion": "2.0-draft.6",
+        "schemaVersion": "3.0",
         "input": "查询订单000123，不要取消订单",
         "status": "complete",
         "turn": {
@@ -155,10 +156,11 @@
               "effect": "applied"
             }
           ],
-          "facts": {}
+          "facts": {},
+          "clarificationResults": []
         },
         "effective": {
-          "schemaVersion": "2.0-draft.6",
+          "schemaVersion": "3.0",
           "coverage": "complete",
           "scope": "current_request",
           "intents": [
@@ -230,7 +232,7 @@
       "request": {
         "input": "如果检查失败才撤回查询，尚未检查，其他不变",
         "baseline": {
-          "schemaVersion": "2.0-draft.6",
+          "schemaVersion": "3.0",
           "coverage": "complete",
           "scope": "current_request",
           "intents": [
@@ -266,7 +268,7 @@
         }
       },
       "result": {
-        "schemaVersion": "2.0-draft.6",
+        "schemaVersion": "3.0",
         "input": "如果检查失败才撤回查询，尚未检查，其他不变",
         "status": "complete",
         "turn": {
@@ -308,10 +310,11 @@
               "conditionId": "constraint-3"
             }
           ],
-          "facts": {}
+          "facts": {},
+          "clarificationResults": []
         },
         "effective": {
-          "schemaVersion": "2.0-draft.6",
+          "schemaVersion": "3.0",
           "coverage": "complete",
           "scope": "provided_materials",
           "intents": [
@@ -381,7 +384,7 @@
         ]
       },
       "result": {
-        "schemaVersion": "2.0-draft.6",
+        "schemaVersion": "3.0",
         "input": "查询订单000123和000456",
         "status": "complete",
         "turn": {
@@ -423,10 +426,11 @@
               "effect": "applied"
             }
           ],
-          "facts": {}
+          "facts": {},
+          "clarificationResults": []
         },
         "effective": {
-          "schemaVersion": "2.0-draft.6",
+          "schemaVersion": "3.0",
           "coverage": "complete",
           "scope": "current_request",
           "intents": [
@@ -509,7 +513,7 @@
         "input": "请实现用户模块，包含可并行开发的登录和注册。登录需要邮箱验证码，审核通过后才启用；优先沿用现有样式。整个模块不要修改数据库，交付中文使用说明。"
       },
       "result": {
-        "schemaVersion": "2.0-draft.6",
+        "schemaVersion": "3.0",
         "input": "请实现用户模块，包含可并行开发的登录和注册。登录需要邮箱验证码，审核通过后才启用；优先沿用现有样式。整个模块不要修改数据库，交付中文使用说明。",
         "status": "complete",
         "turn": {
@@ -642,10 +646,11 @@
               "effect": "applied"
             }
           ],
-          "facts": {}
+          "facts": {},
+          "clarificationResults": []
         },
         "effective": {
-          "schemaVersion": "2.0-draft.6",
+          "schemaVersion": "3.0",
           "coverage": "complete",
           "scope": "current_request",
           "intents": [
@@ -756,7 +761,7 @@
       "request": {
         "input": "撤回注册和对应并行关系，登录保留，说明文档改英文，其他不变",
         "baseline": {
-          "schemaVersion": "2.0-draft.6",
+          "schemaVersion": "3.0",
           "coverage": "complete",
           "scope": "current_request",
           "intents": [
@@ -855,7 +860,7 @@
         }
       },
       "result": {
-        "schemaVersion": "2.0-draft.6",
+        "schemaVersion": "3.0",
         "input": "撤回注册和对应并行关系，登录保留，说明文档改英文，其他不变",
         "status": "complete",
         "turn": {
@@ -924,10 +929,11 @@
               "effect": "applied"
             }
           ],
-          "facts": {}
+          "facts": {},
+          "clarificationResults": []
         },
         "effective": {
-          "schemaVersion": "2.0-draft.6",
+          "schemaVersion": "3.0",
           "coverage": "complete",
           "scope": "provided_materials",
           "intents": [
@@ -1060,7 +1066,7 @@
         "fields": "all"
       },
       "result": {
-        "schemaVersion": "2.0-draft.6",
+        "schemaVersion": "3.0",
         "input": "为订单000123设置VIP=true，优惠15",
         "status": "complete",
         "turn": {
@@ -1086,10 +1092,11 @@
               "effect": "applied"
             }
           ],
-          "facts": {}
+          "facts": {},
+          "clarificationResults": []
         },
         "effective": {
-          "schemaVersion": "2.0-draft.6",
+          "schemaVersion": "3.0",
           "coverage": "complete",
           "scope": "current_request",
           "intents": [
@@ -1215,7 +1222,7 @@
           "isVip"
         ],
         "baseline": {
-          "schemaVersion": "2.0-draft.6",
+          "schemaVersion": "3.0",
           "coverage": "complete",
           "scope": "current_request",
           "intents": [
@@ -1243,7 +1250,7 @@
         }
       },
       "result": {
-        "schemaVersion": "2.0-draft.6",
+        "schemaVersion": "3.0",
         "input": "这个订单改为非VIP，其他不变",
         "status": "complete",
         "turn": {
@@ -1269,10 +1276,11 @@
               "effect": "applied"
             }
           ],
-          "facts": {}
+          "facts": {},
+          "clarificationResults": []
         },
         "effective": {
-          "schemaVersion": "2.0-draft.6",
+          "schemaVersion": "3.0",
           "coverage": "complete",
           "scope": "provided_materials",
           "intents": [
@@ -1401,7 +1409,7 @@
           "discount"
         ],
         "baseline": {
-          "schemaVersion": "2.0-draft.6",
+          "schemaVersion": "3.0",
           "coverage": "complete",
           "scope": "provided_materials",
           "intents": [
@@ -1448,7 +1456,7 @@
         }
       },
       "result": {
-        "schemaVersion": "2.0-draft.6",
+        "schemaVersion": "3.0",
         "input": "优惠改为5",
         "status": "complete",
         "turn": {
@@ -1474,10 +1482,11 @@
               "effect": "applied"
             }
           ],
-          "facts": {}
+          "facts": {},
+          "clarificationResults": []
         },
         "effective": {
-          "schemaVersion": "2.0-draft.6",
+          "schemaVersion": "3.0",
           "coverage": "complete",
           "scope": "provided_materials",
           "intents": [
@@ -1575,7 +1584,7 @@
           "discount"
         ],
         "baseline": {
-          "schemaVersion": "2.0-draft.6",
+          "schemaVersion": "3.0",
           "coverage": "complete",
           "scope": "provided_materials",
           "intents": [
@@ -1603,7 +1612,7 @@
         }
       },
       "result": {
-        "schemaVersion": "2.0-draft.6",
+        "schemaVersion": "3.0",
         "input": "撤回优惠参数要求，VIP和编号保持不变",
         "status": "complete",
         "turn": {
@@ -1629,10 +1638,11 @@
               "effect": "applied"
             }
           ],
-          "facts": {}
+          "facts": {},
+          "clarificationResults": []
         },
         "effective": {
-          "schemaVersion": "2.0-draft.6",
+          "schemaVersion": "3.0",
           "coverage": "complete",
           "scope": "provided_materials",
           "intents": [
@@ -1700,7 +1710,7 @@
         ]
       },
       "result": {
-        "schemaVersion": "2.0-draft.6",
+        "schemaVersion": "3.0",
         "input": "订单编号是000123。",
         "status": "complete",
         "turn": {
@@ -1710,10 +1720,11 @@
           "changes": [],
           "facts": {
             "orderId": "000123"
-          }
+          },
+          "clarificationResults": []
         },
         "effective": {
-          "schemaVersion": "2.0-draft.6",
+          "schemaVersion": "3.0",
           "coverage": "complete",
           "scope": "current_request",
           "intents": [],
@@ -1768,7 +1779,7 @@
         }
       },
       "result": {
-        "schemaVersion": "2.0-draft.6",
+        "schemaVersion": "3.0",
         "input": "查询这个订单，不要取消订单",
         "status": "complete",
         "turn": {
@@ -1809,10 +1820,11 @@
               "effect": "applied"
             }
           ],
-          "facts": {}
+          "facts": {},
+          "clarificationResults": []
         },
         "effective": {
-          "schemaVersion": "2.0-draft.6",
+          "schemaVersion": "3.0",
           "coverage": "complete",
           "scope": "provided_materials",
           "intents": [
@@ -1876,7 +1888,7 @@
         "input": "采用第三个方案，但方案列表未提供；先不修改代码"
       },
       "result": {
-        "schemaVersion": "2.0-draft.6",
+        "schemaVersion": "3.0",
         "input": "采用第三个方案，但方案列表未提供；先不修改代码",
         "status": "partial",
         "turn": {
@@ -1917,10 +1929,11 @@
               "effect": "applied"
             }
           ],
-          "facts": {}
+          "facts": {},
+          "clarificationResults": []
         },
         "effective": {
-          "schemaVersion": "2.0-draft.6",
+          "schemaVersion": "3.0",
           "coverage": "partial",
           "scope": "current_request",
           "intents": [
@@ -1985,7 +1998,16 @@
               {
                 "question": "请提供第三个方案的内容。"
               }
-            ]
+            ],
+            "clarification": {
+              "target": {
+                "kind": "reference",
+                "intentId": "intent-10",
+                "referenceId": "reference-1"
+              },
+              "basis": "proposed",
+              "questionIndex": 0
+            }
           }
         ],
         "inferences": []
@@ -2000,7 +2022,7 @@
       "request": {
         "input": "第三个方案就是邮箱验证码方案，采用它，仍不修改代码",
         "baseline": {
-          "schemaVersion": "2.0-draft.6",
+          "schemaVersion": "3.0",
           "coverage": "partial",
           "scope": "current_request",
           "intents": [
@@ -2065,13 +2087,22 @@
                 {
                   "question": "请提供第三个方案的内容。"
                 }
-              ]
+              ],
+              "clarification": {
+                "target": {
+                  "kind": "reference",
+                  "intentId": "intent-10",
+                  "referenceId": "reference-1"
+                },
+                "basis": "proposed",
+                "questionIndex": 0
+              }
             }
           ]
         }
       },
       "result": {
-        "schemaVersion": "2.0-draft.6",
+        "schemaVersion": "3.0",
         "input": "第三个方案就是邮箱验证码方案，采用它，仍不修改代码",
         "status": "complete",
         "turn": {
@@ -2097,10 +2128,11 @@
               "effect": "applied"
             }
           ],
-          "facts": {}
+          "facts": {},
+          "clarificationResults": []
         },
         "effective": {
-          "schemaVersion": "2.0-draft.6",
+          "schemaVersion": "3.0",
           "coverage": "complete",
           "scope": "provided_materials",
           "intents": [
@@ -2146,7 +2178,7 @@
         "input": "实现登录，短信验证码或邮箱验证码，方式还没确定；先不修改代码"
       },
       "result": {
-        "schemaVersion": "2.0-draft.6",
+        "schemaVersion": "3.0",
         "input": "实现登录，短信验证码或邮箱验证码，方式还没确定；先不修改代码",
         "status": "partial",
         "turn": {
@@ -2187,10 +2219,11 @@
               "effect": "applied"
             }
           ],
-          "facts": {}
+          "facts": {},
+          "clarificationResults": []
         },
         "effective": {
-          "schemaVersion": "2.0-draft.6",
+          "schemaVersion": "3.0",
           "coverage": "partial",
           "scope": "current_request",
           "intents": [
@@ -2267,7 +2300,19 @@
                   "email"
                 ]
               }
-            ]
+            ],
+            "clarification": {
+              "target": {
+                "kind": "proposedValue",
+                "owner": {
+                  "kind": "intent",
+                  "id": "intent-11"
+                },
+                "label": "登录方式"
+              },
+              "basis": "proposed",
+              "questionIndex": 0
+            }
           }
         ],
         "inferences": []
@@ -2282,7 +2327,7 @@
       "request": {
         "input": "选第二个，其他要求不变",
         "baseline": {
-          "schemaVersion": "2.0-draft.6",
+          "schemaVersion": "3.0",
           "coverage": "partial",
           "scope": "current_request",
           "intents": [
@@ -2359,13 +2404,25 @@
                     "email"
                   ]
                 }
-              ]
+              ],
+              "clarification": {
+                "target": {
+                  "kind": "proposedValue",
+                  "owner": {
+                    "kind": "intent",
+                    "id": "intent-11"
+                  },
+                  "label": "登录方式"
+                },
+                "basis": "proposed",
+                "questionIndex": 0
+              }
             }
           ]
         }
       },
       "result": {
-        "schemaVersion": "2.0-draft.6",
+        "schemaVersion": "3.0",
         "input": "选第二个，其他要求不变",
         "status": "complete",
         "turn": {
@@ -2391,10 +2448,11 @@
               "effect": "applied"
             }
           ],
-          "facts": {}
+          "facts": {},
+          "clarificationResults": []
         },
         "effective": {
-          "schemaVersion": "2.0-draft.6",
+          "schemaVersion": "3.0",
           "coverage": "complete",
           "scope": "provided_materials",
           "intents": [
@@ -2443,7 +2501,7 @@
         }
       },
       "result": {
-        "schemaVersion": "2.0-draft.6",
+        "schemaVersion": "3.0",
         "input": "分析这个服务，可能是订单服务，但我还没确认",
         "status": "partial",
         "turn": {
@@ -2469,10 +2527,11 @@
               "effect": "applied"
             }
           ],
-          "facts": {}
+          "facts": {},
+          "clarificationResults": []
         },
         "effective": {
-          "schemaVersion": "2.0-draft.6",
+          "schemaVersion": "3.0",
           "coverage": "partial",
           "scope": "current_request",
           "intents": [
@@ -2559,7 +2618,7 @@
         "fields": "all"
       },
       "result": {
-        "schemaVersion": "2.0-draft.6",
+        "schemaVersion": "3.0",
         "input": "设置订单参数：金额-5，备注明确为null；编号没提供，地址还不确定，本次不涉及自提信息",
         "status": "complete",
         "turn": {
@@ -2585,10 +2644,11 @@
               "effect": "applied"
             }
           ],
-          "facts": {}
+          "facts": {},
+          "clarificationResults": []
         },
         "effective": {
-          "schemaVersion": "2.0-draft.6",
+          "schemaVersion": "3.0",
           "coverage": "complete",
           "scope": "current_request",
           "intents": [
@@ -2739,7 +2799,7 @@
         }
       },
       "result": {
-        "schemaVersion": "2.0-draft.6",
+        "schemaVersion": "3.0",
         "input": "生成内部报告",
         "status": "complete",
         "turn": {
@@ -2765,10 +2825,11 @@
               "effect": "applied"
             }
           ],
-          "facts": {}
+          "facts": {},
+          "clarificationResults": []
         },
         "effective": {
-          "schemaVersion": "2.0-draft.6",
+          "schemaVersion": "3.0",
           "coverage": "complete",
           "scope": "current_request",
           "intents": [
@@ -2830,6 +2891,110 @@
             ]
           }
         ]
+      }
+    },
+    {
+      "slug": "local-answer",
+      "title": "无文本结算订单编号答复",
+      "config": {
+        "language": "zh-CN",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "orderId": {
+              "type": "string",
+              "pattern": "^[0-9]+$"
+            }
+          }
+        }
+      },
+      "request": {
+        "fields": [
+          "orderId"
+        ],
+        "clarification": {
+          "scopeRef": "orders",
+          "bindings": [
+            {
+              "ref": "order-id",
+              "revision": 1,
+              "origin": "declared",
+              "state": "pending",
+              "target": {
+                "kind": "field",
+                "location": {
+                  "container": "facts",
+                  "intentId": null,
+                  "field": "orderId",
+                  "path": "/orderId"
+                }
+              },
+              "issue": {
+                "category": "data",
+                "code": "FIELD_REQUIRED_MISSING"
+              },
+              "answerForm": {
+                "kind": "open"
+              }
+            }
+          ],
+          "responses": [
+            {
+              "kind": "value",
+              "ref": "order-id",
+              "revision": 1,
+              "value": "000123"
+            }
+          ]
+        }
+      },
+      "result": {
+        "schemaVersion": "3.0",
+        "status": "partial",
+        "effective": {
+          "schemaVersion": "3.0",
+          "scope": "current_request",
+          "coverage": "unavailable",
+          "intents": [],
+          "constraints": [],
+          "relations": [],
+          "unresolved": []
+        },
+        "turn": {
+          "kind": "answer",
+          "changes": [],
+          "intentIds": [],
+          "facts": {
+            "orderId": "000123"
+          },
+          "clarificationResults": [
+            {
+              "answerRef": {
+                "kind": "answer",
+                "scopeRef": "orders",
+                "ref": "order-id",
+                "revision": 1
+              },
+              "status": "resolved",
+              "fieldEffect": {
+                "fieldResultPointer": "/fieldResults/0",
+                "valuePointer": "/turn/facts/orderId"
+              }
+            }
+          ]
+        },
+        "fieldResults": [
+          {
+            "container": "facts",
+            "intentId": null,
+            "field": "orderId",
+            "path": "/orderId",
+            "status": "present",
+            "trigger": "selection"
+          }
+        ],
+        "issues": [],
+        "inferences": []
       }
     }
   ]

@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import {setTimeout as delay} from 'node:timers/promises';
 import {Worker} from 'node:worker_threads';
 import {Intent} from '../src/intent.js';
-import {intentAccess} from '../src/core/access.js';
 import {IntentError} from '../src/contracts/errors.js';
-import type {AnswerDraft, Binding, BoundDraft, BoundParseRequest, BoundParseResult, ClarificationMaterials, Response} from '../src/contracts/clarification.js';
+import type {AnswerDraft, CandidateDraft} from '../src/model/candidate.js';
+import type {Binding, IntentParseRequest, IntentResult, ClarificationMaterials, Response} from '../src/index.js';
 import type {EffectiveIntentSnapshot, IntentConfig, JsonObject, JsonValue, StructuredIntent} from '../src/contracts/public.js';
 import {resolve} from '../src/internal/pointer.js';
 import {draft, observation, retain, src} from './helpers.js';
@@ -24,10 +24,10 @@ const scopeRef = 'external-scope';
 const withAnswers = (bindings: Binding[], ...responses: Response[]): ClarificationMaterials => ({scopeRef, bindings, responses});
 const existing = (id: string, inputs: JsonObject): StructuredIntent => ({id, inputs, extensions: {}, children: [], constraints: [], references: [],
   domain: 'orders', action: 'deliver', target: 'package', goal: 'Deliver the existing package', understanding: 'clear'});
-const snapshot = (...intents: StructuredIntent[]): EffectiveIntentSnapshot => ({schemaVersion: '2.0-draft.6', coverage: 'complete', scope: 'provided_materials', intents, constraints: [], relations: [], unresolved: []});
+const snapshot = (...intents: StructuredIntent[]): EffectiveIntentSnapshot => ({schemaVersion: '3.0', coverage: 'complete', scope: 'provided_materials', intents, constraints: [], relations: [], unresolved: []});
 const schema = (properties: JsonObject, rules = {}): JsonObject => ({type: 'object', properties, ...rules});
 const boolean = {type: 'boolean'}, number = {type: 'number'}, string = {type: 'string'};
-const current = (answers: AnswerDraft[] = [], retainOwner = false): BoundDraft => {
+const current = (answers: AnswerDraft[] = [], retainOwner = false): CandidateDraft => {
   const item = retainOwner ? retain(draft()) : draft([]);
   item.kind = 'answer';
   if (retainOwner) item.changes = [];
@@ -43,7 +43,7 @@ function setup(config: Omit<IntentConfig, 'executor'>, model = () => current()) 
     calls++;
     return {outcome: 'complete', text: JSON.stringify(model())};
   }}});
-  const parse = (request: unknown, options?: {signal: AbortSignal}) => intentAccess.get(sdk)!.parseBound(request as BoundParseRequest, options);
+  const parse = (request: unknown, options?: {signal: AbortSignal}) => sdk.parse(request as IntentParseRequest, options);
   return {sdk, parse, calls: () => calls};
 }
 const error = (code: IntentError['code'], path?: string, violation?: string) => (cause: unknown): boolean => {
@@ -53,8 +53,8 @@ const error = (code: IntentError['code'], path?: string, violation?: string) => 
   else if (path) assert.equal(cause.details?.path, path);
   return true;
 };
-const answersOf = (result: BoundParseResult) => Object.fromEntries(result.turn.clarificationResults.map(answer => [answer.answerRef.ref, answer]));
-function effect(result: BoundParseResult, ref: string, expected: JsonValue, path: string) {
+const answersOf = (result: IntentResult) => Object.fromEntries(result.turn.clarificationResults.map(answer => [answer.answerRef.ref, answer]));
+function effect(result: IntentResult, ref: string, expected: JsonValue, path: string) {
   const answer = answersOf(result)[ref]!;
   assert.equal(answer.status, 'resolved');
   assert.equal(answer.fieldEffect?.valuePointer, path);
@@ -392,7 +392,7 @@ test('B2 text receives one receipt per accepted answer, plus original independen
   pick.answerForm = {kind: 'choice', options: [{id: 'a', description: 'First'}]};
   const interpretation = (ref: string, optionId?: string): AnswerDraft => ({answerRef: {kind: 'answer', scopeRef, ref, revision: 1},
     interpretation: {explanation: 'Matches the explicit answer.', sources: [src], ...(optionId ? {optionId} : {})}});
-  let candidate: BoundDraft = {...draft(['independent']), issues: [], answers: [interpretation('open'), interpretation('pick', 'a')]};
+  let candidate: CandidateDraft = {...draft(['independent']), issues: [], answers: [interpretation('open'), interpretation('pick', 'a')]};
   const f = setup({}, () => candidate); t.after(() => f.sdk.dispose());
   const request = {input: 'First option, the other detail, and a separate request', clarification: withAnswers([open, pick, pending, skipped], input('open'), input('pick'), input('pending'), decline('skip'))};
   const result = await f.parse(request);
@@ -672,7 +672,7 @@ test('B2-R1 R03 merges equivalent frozen field questions and rejects conflicting
   const b = field('count', null);
   b.issue.code = 'FIELD_REQUIRED_MISSING';
   b.answerForm = {kind: 'choice', options: [{id: 'one', description: 'One', value: 1}]};
-  const first: BoundDraft['issues'][number] = {key: 'first', ownerKey: null, code: b.issue.code, category: 'data', message: 'Choose count',
+  const first: CandidateDraft['issues'][number] = {key: 'first', ownerKey: null, code: b.issue.code, category: 'data', message: 'Choose count',
     fieldTarget: {container: 'facts', field: 'count', path: '/count'}, sources: [src], candidates: [{key: 'one', description: 'One', intentKey: null, sources: [src]}],
     questions: [{key: 'pick', question: 'Which count?', optionKeys: ['one']}], clarification: {target: {kind: 'field'}, questionKey: 'pick', binding: {scopeRef, ref: b.ref, revision: 1}}};
   const candidate = current(); candidate.issues = [first];
@@ -747,7 +747,7 @@ test('B2 in-flight Worker cancellation retains physical slot through termination
   await assert.rejects(f.parse(request), error('RESOURCE_LIMIT'));
   release();
   mock.mock.restore();
-  let result: BoundParseResult | undefined;
+  let result: IntentResult | undefined;
   for (let retry = 0; retry < 20 && !result; retry++) {
     try {result = await f.parse(request);} catch (cause) {error('RESOURCE_LIMIT')(cause); await delay(25);}
   }

@@ -39,4 +39,4 @@ The application owns messages, model selection, results, and business state. Sup
 
 [Choose an integration](/integrations/index), or make your [first Node.js call](/guide/quick-start).
 
-The npm package version and result format version are separate identifiers. Successful results and baselines use schemaVersion `2.0-draft.6`.
+The npm package version and result format version are separate identifiers. Successful results and baselines use schemaVersion `3.0`.

@@ -72,7 +72,7 @@ This fixed candidate passed through the actual core and schema-dsl Validator. Op
 <!-- result: native -->
 ```json
 {
-  "schemaVersion": "2.0-draft.6",
+  "schemaVersion": "3.0",
   "input": "Look up order 000123. Do not cancel the order.",
   "status": "complete",
   "turn": {
@@ -113,10 +113,11 @@ This fixed candidate passed through the actual core and schema-dsl Validator. Op
         "effect": "applied"
       }
     ],
-    "facts": {}
+    "facts": {},
+    "clarificationResults": []
   },
   "effective": {
-    "schemaVersion": "2.0-draft.6",
+    "schemaVersion": "3.0",
     "coverage": "complete",
     "scope": "current_request",
     "intents": [
@@ -181,8 +182,8 @@ Required fields always occur in a normal IntentResult, using [] or {} when empty
 
 | Path | Type | Presence | Meaning |
 |---|---|---|---|
-| schemaVersion | '2.0-draft.6' | required | Result format version, not npm version or request sequence |
-| input | string | required | Original input; normalizedInput does not replace it |
+| schemaVersion | '3.0' | required | Result format version, not npm version or request sequence |
+| input | string | text only | Original input; normalizedInput does not replace it |
 | status | 'complete' or 'partial' | required | Understanding completeness, not field validity, authorization, or execution |
 | turn | TurnUnderstanding | required | Current semantics, associations, changes, facts |
 | effective | EffectiveIntentSnapshot | required | Unique effective goal tree and constraints from relevant material |
@@ -200,7 +201,8 @@ Required fields always occur in a normal IntentResult, using [] or {} when empty
 | Path | Type | Presence | Meaning |
 |---|---|---|---|
 | turn.kind | TurnUnderstanding['kind'] | required | request/amendment/confirmation/rejection/withdrawal/answer/statement/mixed/unclear |
-| turn.normalizedInput | string | required | Faithful restatement without invented business steps or facts |
+| turn.normalizedInput | string | text only | Faithful restatement without invented business steps or facts |
+| turn.clarificationResults | ClarificationResult[] | required | One receipt per admitted response, with answerRef and optional selectedOptionId or fieldEffect |
 | turn.intentIds | string[] | required | Associated current effective intents; withdrawn targets are absent |
 | turn.changes | IntentChange[] | required | Associations/changes caused by current input, not execution commands |
 | turn.facts | JsonObject | required | Selected facts without an operation intent; no automatic unselected extraction |
@@ -233,7 +235,7 @@ Global constraints have no owning intent. Host/custom-executor candidates must u
 
 | Path | Type | Presence | Meaning |
 |---|---|---|---|
-| effective.schemaVersion | '2.0-draft.6' | required | Format version for the next baseline |
+| effective.schemaVersion | '3.0' | required | Format version for the next baseline |
 | effective.coverage | complete/partial/unavailable | required | Coverage of relevant history/material, distinct from root status |
 | effective.scope | current_request/provided_materials | required | Current request only, or supplied relevant historical material |
 | effective.intents | StructuredIntent[] | required | Top-level intents; full intents live only in this tree |
@@ -281,7 +283,7 @@ Download the <a href="/intent-runtime/examples/en/requirements-example.json" dow
 <!-- result: requirements -->
 ```json
 {
-  "schemaVersion": "2.0-draft.6",
+  "schemaVersion": "3.0",
   "input": "Implement the user module with sign-in and registration that can be developed in parallel. Sign-in requires an email verification code and must be enabled only after approval; prefer the existing styles. Do not modify the database anywhere in the module. Deliver Chinese user instructions.",
   "status": "complete",
   "turn": {
@@ -414,10 +416,11 @@ Download the <a href="/intent-runtime/examples/en/requirements-example.json" dow
         "effect": "applied"
       }
     ],
-    "facts": {}
+    "facts": {},
+    "clarificationResults": []
   },
   "effective": {
-    "schemaVersion": "2.0-draft.6",
+    "schemaVersion": "3.0",
     "coverage": "complete",
     "scope": "current_request",
     "intents": [
@@ -605,6 +608,7 @@ Locate values with container + intentId + path. Do not merge multiple orders int
 |---|---|---|---|
 | Q.id | string | required | Issue identity within this result, not a persistent business task ID |
 | Q.code | string | required | Semantic/field issue code; see [Errors](/api/errors) |
+| Q.clarification | IssueClarification | optional | Concrete target, basis and questionIndex, with exact binding for supplied targets |
 | Q.category | ambiguity/missing/conflict/data/context | required | Issue category, distinct from exception stage |
 | Q.message | string | required | Caller-facing explanation |
 | Q.container | inputs/facts/extensions | optional | Field issue's owning container |
@@ -694,7 +698,7 @@ The scenarios cover: conditional withdrawal without premature removal; order own
 - Native parse returns IntentResult on success and throws IntentError on technical failure.
 - Executor MCP intent_runtime_parse puts the same IntentResult into structuredContent and JSON text content, with isError=false.
 - Host prepare returns HostTask. The client generates candidateText; accept returns the final IntentResult. cancel returns handoff status. A candidate is not a final response.
-- MCP technical failures have isError=true with text {error: SerializedIntentError}, without structuredContent or partialResult.
+- MCP technical failures have isError=true with text {error: SerializedIntentError}, without structuredContent.
 - SDK envelope fields depend on [negotiated protocol](/api/mcp#protocols-and-remote-calls); they are not added to Native IntentResult.
 
 <a href="/intent-runtime/examples/en/executor-request.json" download target="_blank" rel="noopener noreferrer">Executor request</a> · <a href="/intent-runtime/examples/en/executor-result.json" download target="_blank" rel="noopener noreferrer">Complete executor reply</a>
@@ -706,3 +710,9 @@ For these host examples, config is standalone MCP configuration and request is p
 <a href="/intent-runtime/examples/en/clarification-request.json" download target="_blank" rel="noopener noreferrer">Host clarification configuration/request</a> · <a href="/intent-runtime/examples/en/clarification-result.json" download target="_blank" rel="noopener noreferrer">Host clarification result</a>
 
 INTENT_RESULT_SCHEMA validates response shape, not natural-language correctness. The caller decides business actions; see [Read the result](/guide/results) and [Multi-turn](/guide/multi-turn).
+
+## Local answer example
+
+- <a href="/intent-runtime/examples/en/local-answer-request.json" download target="_blank" rel="noopener noreferrer">Structured reply request</a>
+- <a href="/intent-runtime/examples/en/local-answer-result.json" download target="_blank" rel="noopener noreferrer">Local result</a>
+- <a href="/intent-runtime/examples/en/local-answer-example.json" download target="_blank" rel="noopener noreferrer">Runnable scenario data</a>

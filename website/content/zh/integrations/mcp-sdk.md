@@ -186,3 +186,7 @@ process.once('SIGTERM', () => {void close();});
 连接协商、生命周期和错误信封见[Adapter参考](/zh/api/mcp#adapter-api)。本例承载 stdio；已有 HTTP 服务沿用自己的监听和会话管理。
 
 </details>
+
+### 局部结果的生命周期
+
+转发两种请求。对 host prepare，先检查 structuredContent.kind 再决定是否调用模型。local_result 已完成调用。转发实际的 AbortSignal，客户端结束连接时关闭逻辑 session，以取消在途局部验证。

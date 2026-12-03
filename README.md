@@ -2,7 +2,7 @@
 
 **[Documentation](https://devcodex-labs.github.io/intent-runtime/)** · [Quick start](#install) · [Examples](https://github.com/devcodex-labs/intent-runtime/tree/main/examples) · [npm](https://www.npmjs.com/package/@devcodex/intent-runtime) · [Issues](https://github.com/devcodex-labs/intent-runtime/issues)
 
-English is the default documentation language. [简体中文](https://devcodex-labs.github.io/intent-runtime/zh/) covers the same V2 API.
+English is the default documentation language. [简体中文](https://devcodex-labs.github.io/intent-runtime/zh/) covers the same API.
 
 [![CI](https://github.com/devcodex-labs/intent-runtime/actions/workflows/ci.yml/badge.svg)](https://github.com/devcodex-labs/intent-runtime/actions/workflows/ci.yml)
 [![npm version](https://img.shields.io/npm/v/@devcodex/intent-runtime)](https://www.npmjs.com/package/@devcodex/intent-runtime)
@@ -24,6 +24,12 @@ The core computes formal field validation and invalidation. Redundant model clai
 
 [Install and run](#install) · [Model APIs and gateways](#connect-a-model-or-gateway) · [MCP](#run-a-standalone-mcp-service) · [Codex](#use-the-current-codex-model) · [Contributing](#contributing)
 
+## Reply to a clarification
+
+Read issue.clarification for the exact target and questions[questionIndex]. Store the caller-owned binding and send its revision with the reply. Text recognition accepts real input with or without a binding. To settle structured replies locally, omit input and send at least one value, choice, or decline. Read turn.clarificationResults for the receipts.
+
+MCP host prepare returns model_task for text or local_result for structured replies. A local result omits input and turn.normalizedInput, has an empty changes list, and settles only the submitted answers. See the [clarification examples](https://devcodex-labs.github.io/intent-runtime/examples/index.html).
+
 ## Choose an integration
 
 | Your application | Start here |
@@ -37,7 +43,7 @@ Start with the application example below. To reuse a client's current model, cho
 
 ## Install
 
-**Intent Runtime V2** requires Node.js 20 or later and ESM. In your application directory, run:
+**Intent Runtime** requires Node.js 20 or later and ESM. In your application directory, run:
 
 ```bash
 npm install @devcodex/intent-runtime

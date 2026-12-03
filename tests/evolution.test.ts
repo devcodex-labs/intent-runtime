@@ -186,7 +186,7 @@ test('Parent/child chain: withdrawal, English document, unresolved method, answe
     assert.deepEqual(second.turn.changes[1]!.effect === 'applied' && second.turn.changes[1]!.deltas?.[0]?.after, ['English description document']);
     d.relatedKeys = ['login']; d.kind = 'amendment'; d.priorTargets = []; d.nodes[1]!.understanding = 'ambiguous';
     d.changes = [{operation: 'modify', effect: 'unresolved', targetKind: 'intent', targetKey: 'login', conditionKey: null, description: 'Second method is unresolved', sources: [src], deltaHints: []}];
-    d.issues = [{key: 'method', ownerKey: 'login', fieldTarget: null, code: 'AMBIGUOUS_REFERENCE', category: 'ambiguity', message: 'Second login method was not supplied', sources: [src], candidates: [], questions: [{question: 'Which login method?', optionKeys: []}]}];
+    d.issues = [{key: 'method', ownerKey: 'login', fieldTarget: null, code: 'AMBIGUOUS_REFERENCE', category: 'ambiguity', message: 'Second login method was not supplied', sources: [src], candidates: [], questions: [{key: 'question', question: 'Which login method?', optionKeys: []}]}];
     const third = await intent.parse({input: '登录采用第二种方式', baseline: second.effective}); assert.equal(third.status, 'partial'); assert.equal(third.issues.length, 1);
     d.nodes[1]!.understanding = 'clear'; d.nodes[1]!.goal = 'Email verification login'; d.kind = 'mixed'; d.issues = [];
     d.changes = [{operation: 'modify', effect: 'applied', targetKind: 'intent', targetKey: 'login', conditionKey: null, description: 'Clarify method only', sources: [src], deltaHints: []}, {operation: 'add', effect: 'applied', targetKind: 'constraint', targetKey: 'readonly', conditionKey: null, description: 'Do not modify code', sources: [src], deltaHints: []}];

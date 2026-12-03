@@ -2,7 +2,7 @@
 
 诊断回归应同时覆盖模型声明与正式证明相符及矛盾、不同对象与嵌套路径、多个语义问题，以及归并后的问题、澄清选项和建议引用。推断检查应拒绝业务容器及嵌套子目标绕过，并保留合法语义推断、字段 evidence 和 delta。受控候选、实际客户端调用与新的供应商请求分别提供证据；仅符合 Schema 的回复不能证明语义正确。
 
-本文档适用于 **Intent Runtime V2**。本页列出运行环境、接入方式与兼容边界；安装步骤见[安装与版本](/zh/guide/installation)。结果与 baseline 的 `schemaVersion` 为 `2.0-draft.6`，用于识别结果格式，与 npm 包版本不同。
+本文档适用于 **Intent Runtime**。本页列出运行环境、接入方式与兼容边界；安装步骤见[安装与版本](/zh/guide/installation)。结果与 baseline 的 `schemaVersion` 为 `3.0`，用于识别结果格式，与 npm 包版本不同。
 
 ## 运行环境
 

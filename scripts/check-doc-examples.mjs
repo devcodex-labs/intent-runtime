@@ -33,6 +33,10 @@ const typeScriptExamples = [];
 async function syntax(dir) {for (const entry of await readdir(dir, {withFileTypes: true})) {const file = path.join(dir, entry.name); if (entry.isDirectory()) await syntax(file); else if (/\.(mjs|js)$/.test(file)) {run(process.execPath, ['--check', file]); syntaxFiles++;} else if (file.endsWith('.ts')) typeScriptExamples.push(file);}}
 await syntax(examples);
 run(process.execPath, [path.join(consumer, 'node_modules/typescript/bin/tsc'), ...typeScriptExamples, '--outDir', path.join(work, 'compiled'), '--target', 'ES2022', '--module', 'NodeNext', '--moduleResolution', 'NodeNext', '--strict', '--skipLibCheck']);
+for (const name of ['local-answer', 'local-answer-en']) {
+  assert.equal(run(process.execPath, [path.join(work, 'compiled', name + '.js')]).trim().replace(/\r\n/g, '\n'), '000123\nresolved');
+}
+
 
 const {Client} = await import(pathToFileURL(path.join(consumer, 'node_modules/@modelcontextprotocol/client/dist/index.mjs')).href);
 const {StdioClientTransport} = await import(pathToFileURL(path.join(consumer, 'node_modules/@modelcontextprotocol/client/dist/stdio.mjs')).href);
@@ -40,7 +44,7 @@ const {Intent, INTENT_RESULT_SCHEMA} = await import(pathToFileURL(path.join(cons
 const {Validator} = await import(pathToFileURL(path.join(consumer, 'node_modules/schema-dsl/dist/pure.cjs')).href);
 const validator = new Validator({logger: false, strict: false, useDefaults: false, coerceTypes: false, removeAdditional: false, allErrors: true});
 let resultExamples = 0;
-for (const locale of ['', 'en/']) for (const stem of ['order', 'clarification']) {
+for (const locale of ['', 'en/']) for (const stem of ['order', 'clarification', 'local-answer']) {
   const input = JSON.parse(await readFile(path.join(repo, 'website/content/public/examples/' + locale + stem + '-request.json'), 'utf8'));
   const result = JSON.parse(await readFile(path.join(repo, 'website/content/public/examples/' + locale + stem + '-result.json'), 'utf8'));
   assert(validator.validate(INTENT_RESULT_SCHEMA, result, {smartCoerce: false, coerce: false, format: false}).valid);
@@ -107,6 +111,20 @@ try {
   const accepted = await localClient.callTool({name: 'intent_runtime_accept', arguments: {requestId: prepared.structuredContent.requestId, submissionToken: prepared.structuredContent.submissionToken, candidateText}});
   assert.equal(accepted.isError, false);
   assert.equal(accepted.structuredContent.effective.intents[0].inputs.orderId, '000123');
+  const examplePath = path.join(repo, 'website/content/public/examples', en ? 'en' : '', 'local-answer-request.json');
+  const {request} = JSON.parse(await readFile(examplePath, 'utf8'));
+  const local = await localClient.callTool({name: 'intent_runtime_prepare', arguments: {
+    ...request, clarification: {...request.clarification, bindings: [{
+      ref: 'order-id', revision: 1, origin: 'declared', state: 'pending',
+      target: {kind: 'supplied', label: en ? 'Order lookup' : '查询订单'},
+      issue: {category: 'ambiguity', code: 'ORDER_LOOKUP_CHOICE'},
+      answerForm: {kind: 'choice', options: [{id: 'confirm', description: en ? 'Confirm' : '确认'}]},
+    }], responses: [{kind: 'choice', ref: 'order-id', revision: 1, optionId: 'confirm'}]},
+  }});
+  assert.equal(local.isError, false);
+  assert.deepEqual(Object.keys(local.structuredContent).sort(), ['kind', 'result']);
+  assert.equal(local.structuredContent.kind, 'local_result');
+  assert.equal(local.structuredContent.result.turn.clarificationResults[0].status, 'resolved');
   assert.equal(localErrors, '');
   localStandalone.push({locale, npxVersion: localVersion, documentedAbsoluteEntry: true, unrelatedWorkingDirectory: true, configPathWithSpaces: true, prepareAcceptRealFieldValidation: true});
 } finally {await localClient.close();}
@@ -192,7 +210,7 @@ globalThis.fetch=async function(url,options){
  if(process.env.INTENT_DOC_FAILURE==='auth')return new Response('',{status:401});
  const body=JSON.parse(options.body), materials=JSON.parse(body.input[0].content[0].text), request=materials.request;
  const selected=request.fields==='all'?Object.keys(materials.schema.properties):request.fields;
- const c=structuredClone(seed), src={root:'input',pointer:'',quote:null}, key=request.baseline?'p1':'n1'; c.normalizedInput=request.input;
+ const c=structuredClone(seed), src={root:'input',pointer:'',quote:null}, key=request.baseline?'p1':'n1'; c.normalizedInput=request.input;c.answers=null;
  c.nodes[0].key=key;c.relatedKeys=[key];c.changes[0].targetKey=key;
  c.nodes[0].sources=[src];c.changes=c.changes.map(change=>({...change,sources:[src]}));
  const en=/^(Look up|Set VIP|Change)/.test(request.input);

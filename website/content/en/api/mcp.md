@@ -38,9 +38,11 @@ Unknown tools return exactly undefined for your original router. session.close e
 
 | Tool | Input | Successful result |
 |---|---|---|
-| intent_runtime_prepare | Native request plus optional instance | HostTask: kind=model_task, requestId, submissionToken, instructions, input, outputSchema |
+| intent_runtime_prepare | Native request plus optional instance | HostPrepareResult (model_task / local_result) |
 | intent_runtime_accept | requestId, submissionToken, complete candidateText string | IntentResult |
 | intent_runtime_cancel | requestId; optional reason=cancelled/refusal/incomplete | requestId, status=cancelled/already_cancelled/already_completed |
+
+For model_task, forward the supplied materials and candidate schema to the current model and submit its candidate with the same session and lease. For local_result, consume its result directly. It has no requestId or submissionToken and uses no model. Session and adapter closure also cancel in-flight local validation.
 
 The current model follows HostTask material and outputSchema, not a guessed final Result shape. The server makes no extra model call. The bundled Skill allows at most one format correction from explicit feedback. Missing information or indeterminate fields do not trigger format correction. Cancel when unable to complete; use refusal/incomplete for those outcomes.
 
@@ -50,7 +52,7 @@ Concurrent submissions with the same token and byte-identical candidate share va
 
 ## intent_runtime_parse
 
-Executor mode exposes only intent_runtime_parse. Input contains Native input/fields/context/baseline/referenceTime/output plus instance. See [Native API](/api/intent) for defaults and errors. MCP callers cannot provide schema, executor, apiKey, signal, config paths, or mode.
+Executor mode exposes only intent_runtime_parse. Input contains the Native request, including clarification, plus instance. See [Native API](/api/intent) for defaults and errors. MCP callers cannot provide schema, executor, apiKey, signal, config paths, or mode.
 
 With a single main instance, instance may be omitted. After SDK negotiation:
 
@@ -80,11 +82,11 @@ See [Host handoff](#host-handoff) and [Types](/api/types).
 | Case | isError | structuredContent | content text |
 |---|---|---|---|
 | Complete/partial intent, missing fields, ambiguity | false | IntentResult | Same JSON |
-| Host prepare | false | HostTask | Same JSON |
+| Host prepare | false | HostPrepareResult | Same JSON |
 | Host cancel | false | HostCancelReply | Same JSON |
 | Technical failure | true | omitted | JSON string of {error: SerializedIntentError} |
 
-Technical failures omit partialResult. The SDK handles unknown standard methods or invalid JSON-RPC using protocol errors rather than inventing IntentResult.
+The SDK handles unknown standard methods or invalid JSON-RPC using protocol errors rather than inventing IntentResult.
 
 <span id="协议与远程调用" aria-hidden="true"></span>
 
@@ -115,11 +117,11 @@ This is the result body of tools/call, without outer jsonrpc/id. It is generated
   "content": [
     {
       "type": "text",
-      "text": "{\"schemaVersion\":\"2.0-draft.6\",\"input\":\"Look up order 000123. Do not cancel the order.\",\"status\":\"complete\",\"turn\":{\"kind\":\"request\",\"normalizedInput\":\"Look up order 000123. Do not cancel the order.\",\"intentIds\":[\"intent-1\"],\"changes\":[{\"operation\":\"add\",\"target\":{\"kind\":\"intent\",\"id\":\"intent-1\"},\"description\":\"Add the explicit request from this turn\",\"sourceRefs\":[{\"root\":\"input\",\"pointer\":\"\"}],\"effect\":\"applied\"},{\"operation\":\"add\",\"target\":{\"kind\":\"constraint\",\"id\":\"constraint-1\"},\"description\":\"Add the explicit request from this turn\",\"sourceRefs\":[{\"root\":\"input\",\"pointer\":\"\"}],\"effect\":\"applied\"}],\"facts\":{}},\"effective\":{\"schemaVersion\":\"2.0-draft.6\",\"coverage\":\"complete\",\"scope\":\"current_request\",\"intents\":[{\"id\":\"intent-1\",\"domain\":null,\"action\":\"Look up\",\"target\":\"order 000123\",\"goal\":\"Look up order 000123\",\"understanding\":\"clear\",\"constraints\":[{\"id\":\"constraint-1\",\"kind\":\"prohibition\",\"text\":\"Do not cancel the order\",\"scope\":{\"type\":\"intent\",\"intentId\":\"intent-1\"}}],\"inputs\":{},\"references\":[],\"children\":[],\"extensions\":{}}],\"constraints\":[],\"relations\":[],\"unresolved\":[]},\"fieldResults\":[],\"issues\":[],\"inferences\":[]}"
+      "text": "{\"schemaVersion\":\"3.0\",\"input\":\"Look up order 000123. Do not cancel the order.\",\"status\":\"complete\",\"turn\":{\"kind\":\"request\",\"normalizedInput\":\"Look up order 000123. Do not cancel the order.\",\"intentIds\":[\"intent-1\"],\"changes\":[{\"operation\":\"add\",\"target\":{\"kind\":\"intent\",\"id\":\"intent-1\"},\"description\":\"Add the explicit request from this turn\",\"sourceRefs\":[{\"root\":\"input\",\"pointer\":\"\"}],\"effect\":\"applied\"},{\"operation\":\"add\",\"target\":{\"kind\":\"constraint\",\"id\":\"constraint-1\"},\"description\":\"Add the explicit request from this turn\",\"sourceRefs\":[{\"root\":\"input\",\"pointer\":\"\"}],\"effect\":\"applied\"}],\"facts\":{},\"clarificationResults\":[]},\"effective\":{\"schemaVersion\":\"3.0\",\"coverage\":\"complete\",\"scope\":\"current_request\",\"intents\":[{\"id\":\"intent-1\",\"domain\":null,\"action\":\"Look up\",\"target\":\"order 000123\",\"goal\":\"Look up order 000123\",\"understanding\":\"clear\",\"constraints\":[{\"id\":\"constraint-1\",\"kind\":\"prohibition\",\"text\":\"Do not cancel the order\",\"scope\":{\"type\":\"intent\",\"intentId\":\"intent-1\"}}],\"inputs\":{},\"references\":[],\"children\":[],\"extensions\":{}}],\"constraints\":[],\"relations\":[],\"unresolved\":[]},\"fieldResults\":[],\"issues\":[],\"inferences\":[]}"
     }
   ],
   "structuredContent": {
-    "schemaVersion": "2.0-draft.6",
+    "schemaVersion": "3.0",
     "input": "Look up order 000123. Do not cancel the order.",
     "status": "complete",
     "turn": {
@@ -160,10 +162,11 @@ This is the result body of tools/call, without outer jsonrpc/id. It is generated
           "effect": "applied"
         }
       ],
-      "facts": {}
+      "facts": {},
+      "clarificationResults": []
     },
     "effective": {
-      "schemaVersion": "2.0-draft.6",
+      "schemaVersion": "3.0",
       "coverage": "complete",
       "scope": "current_request",
       "intents": [

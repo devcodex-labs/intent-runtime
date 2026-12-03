@@ -1,4 +1,4 @@
-import type {FieldAddress} from '../contracts/clarification.js';
+import type {FieldAddress} from '../contracts/public.js';
 import type {JsonObject, JsonValue} from '../contracts/public.js';
 import {cloneJson, equalJson} from '../internal/json.js';
 import type {Definition, FieldPlan} from './compile.js';

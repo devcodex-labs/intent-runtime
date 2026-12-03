@@ -1,13 +1,13 @@
 # Native API
 
-The root exports Intent, IntentError, readonly INTENT_RESULT_SCHEMA, and public types. Model API and MCP adapters have separate exports; see [Integrations](/integrations/index).
+The root exports Intent, IntentError, readonly INTENT_REQUEST_SCHEMA, INTENT_RESULT_SCHEMA, BASELINE_SCHEMA and CANDIDATE_SCHEMA, INTENT_CONTRACT_VERSION, and public types. Model API and MCP adapters have separate exports; see [Integrations](/integrations/index).
 
 | Look up | Reference | Failure form |
 |---|---|---|
 | Initialization and trusted configuration | [Intent](#intent), [Configuration](/guide/configuration) | Synchronous construction error |
 | Input, context, baseline, fields, cancellation | [parse parameters](#parse-parameters) | Promise rejection; normal issues do not reject |
 | Shutdown and subsequent calls | [Intent](#intent) | Idempotent disposal; parsing after disposal rejects |
-| Error serialization | [IntentError](#intenterror) | Safe summary by default; the current version never sets partialResult |
+| Error serialization | [IntentError](#intenterror) | Bounded error summary |
 | Your own model | [ModelExecutor](#modelexecutor) | Candidate generation, not the final result |
 
 ## Intent
@@ -15,6 +15,8 @@ The root exports Intent, IntentError, readonly INTENT_RESULT_SCHEMA, and public 
 ```ts
 class Intent {
   constructor(config: IntentConfig);
+  parse(request: TextParseRequest, options?: IntentParseOptions): Promise<TextIntentResult>;
+  parse(request: LocalAnswerRequest, options?: IntentParseOptions): Promise<LocalAnswerResult>;
   parse(request: IntentParseRequest, options?: IntentParseOptions): Promise<IntentResult>;
   dispose(): Promise<void>;
 }
@@ -28,7 +30,8 @@ Construction validates and snapshots configuration, throwing IntentError synchro
 
 | Path | Type / required | Default | Behavior |
 |---|---|---|---|
-| request.input | nonblank string / yes | none | Original user input, retained unchanged |
+| request.input | nonblank string for text | omitted for structured replies | Original user text |
+| request.clarification | ClarificationMaterials | omitted for unbound text | Exact bindings and responses. Supply at least one structured response when omitting input |
 | request.fields | string[] or 'all' / no | [] | Top-level business fields; deduplicated in first-occurrence order; unknown names produce FIELD_UNKNOWN |
 | request.context | object / no | none | JSON root object with your own internal keys |
 | request.baseline | EffectiveIntentSnapshot / no | none | Previous effective; invalid version/structure produces INPUT_INVALID |
@@ -48,16 +51,13 @@ class IntentError extends Error {
   readonly code: IntentErrorCode;
   readonly stage: IntentErrorStage;
   readonly details?: IntentErrorDetails;
-  readonly partialResult?: IntentResult;
   readonly cause?: unknown;
   toJSON(): SerializedIntentError;
-  serialize(options?: ErrorSerializationOptions): SerializedIntentError;
+  serialize(): SerializedIntentError;
 }
 ```
 
-code selects a generic English message; unknown codes throw TypeError. Options can specify stage/details/cause. toJSON equals default serialize. serialize({includePartialResult:true}) includes a partialResult only if it exists; the current version never sets partialResult on IntentError, so this option currently adds nothing. cause is non-enumerable and excluded from the standard summary.
-
-The current version never returns partialResult: the field is kept only for type compatibility and no error carries it. If a future version sets it, it may contain original material and is not an ordinary successful result. MCP technical errors omit partialResult. diagnostics does not authorize logging every raw error. See [Errors and recovery](/api/errors).
+toJSON and serialize return the same bounded error summary. The non-enumerable cause stays in the process. See [Errors and recovery](/api/errors).
 
 ## INTENT_RESULT_SCHEMA
 

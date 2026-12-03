@@ -24,5 +24,5 @@ try {
   await run('discount-5-clears', {input: '优惠改为5', fields: ['discount'], baseline}, r => {assert.equal(r.effective.intents[0]?.inputs.discount, 5); assert(!r.issues.some(i => i.field === 'discount'));});
 } finally {
   await intent.dispose();
-  await writeFile(output, JSON.stringify({scope: 'actual-provider-field-smoke; independent semantic review still required', provider, model, packageVersion: metadata.version, contractVersion: '2.0-draft.6', executed: records.length, records}, null, 2) + '\n');
+  await writeFile(output, JSON.stringify({scope: 'actual-provider-field-smoke; independent semantic review still required', provider, model, packageVersion: metadata.version, contractVersion: '3.0', executed: records.length, records}, null, 2) + '\n');
 }

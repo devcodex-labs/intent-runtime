@@ -73,3 +73,7 @@ Missing user information and broken configuration require different actions. Ask
 ## Continue the conversation
 
 Use this effective snapshot as baseline to preserve goals and identity. Supply facts, issues, and candidates separately in context as needed. Your application owns storage, ordering, authorization, and actions; see [Multi-turn changes](/guide/multi-turn).
+
+### Clarification and local replies
+
+Read issue.clarification before treating an issue as a question for the caller. Render questions[questionIndex] and its referenced options. The SDK computes the basis from current evidence. A local result omits input and turn.normalizedInput. Inspect its receipts and effective values. Inherited complete coverage and resolved receipts do not establish new semantic recognition or business authorization.

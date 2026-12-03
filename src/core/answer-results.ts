@@ -1,5 +1,6 @@
-import type {BoundParseResult, BoundTextResult, ClarificationResult, FieldAddress, LocalAnswerResult} from '../contracts/clarification.js';
+import type {IntentResult, TextIntentResult, ClarificationResult, FieldAddress, LocalAnswerResult} from '../contracts/public.js';
 import type {EffectiveIntentSnapshot, FieldResult, JsonObject, JsonValue} from '../contracts/public.js';
+import {INTENT_CONTRACT_VERSION} from '../contracts/public.js';
 import {fail} from '../contracts/errors.js';
 import {cloneJson, equalJson} from '../internal/json.js';
 import {resolve} from '../internal/pointer.js';
@@ -36,7 +37,7 @@ export const outputIndex = (effective: EffectiveIntentSnapshot) => indexSnapshot
   () => fail('INTERNAL_PROCESSING_FAILED', 'output'), true);
 
 /** A receipt can cite only the matching formal report and actual canonical value. */
-export function fieldReceipt(result: BoundParseResult, index: SnapshotIndex, answer: AcceptedAnswer,
+export function fieldReceipt(result: IntentResult, index: SnapshotIndex, answer: AcceptedAnswer,
   expected: JsonValue, textAnswer = false,
 ): ClarificationResult {
   const target = answer.binding.target;
@@ -59,7 +60,7 @@ export function fieldReceipt(result: BoundParseResult, index: SnapshotIndex, ans
   return resolved;
 }
 
-export function finishReceipts(result: BoundTextResult | LocalAnswerResult, receipts: ClarificationResult[]): void {
+export function finishReceipts(result: TextIntentResult | LocalAnswerResult, receipts: ClarificationResult[]): void {
   result.turn.clarificationResults = receipts;
   if (result.effective.unresolved.length || receipts.some(item => item.status !== 'resolved')) {
     result.status = 'partial';
@@ -70,11 +71,11 @@ export function finishReceipts(result: BoundTextResult | LocalAnswerResult, rece
 
 export function localResult(baseline: EffectiveIntentSnapshot | undefined, checked: LocalScopeResult[], prepared: PreparedAnswers): LocalAnswerResult {
   const effective = baseline ? cloneJson(baseline) : {
-    schemaVersion: '2.0-draft.6' as const, scope: 'current_request' as const, coverage: 'unavailable' as const,
+    schemaVersion: INTENT_CONTRACT_VERSION, scope: 'current_request' as const, coverage: 'unavailable' as const,
     intents: [], constraints: [], relations: [], unresolved: [],
   };
   const index = outputIndex(effective);
-  const result: LocalAnswerResult = {schemaVersion: '2.0-draft.6', status: effective.coverage === 'complete' ? 'complete' : 'partial',
+  const result: LocalAnswerResult = {schemaVersion: INTENT_CONTRACT_VERSION, status: effective.coverage === 'complete' ? 'complete' : 'partial',
     effective, turn: {kind: 'answer', changes: [], intentIds: [], facts: {}, clarificationResults: []}, fieldResults: [], issues: [], inferences: []};
   for (const scope of checked) {
     const {container, intentId} = scope;
