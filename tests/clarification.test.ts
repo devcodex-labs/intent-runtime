@@ -581,3 +581,40 @@ test('B1-R01-R2 known-name exclusions do not reclassify ordinary or legacy diagn
     assert.deepEqual(formalOnly(result.issues), []);
   } finally {await intent.dispose();}
 });
+
+const arrayPieces = {properties: {pieces: {type: 'array'}}};
+const objectPieces = {properties: {pieces: {type: 'object'}}};
+const forbiddenPieces = {properties: {pieces: false}};
+const carrierCondition = {if: objectPieces, then: true, else: forbiddenPieces};
+
+for (const [name, rule, path, allowed] of [
+  ['D the then branch retains the guard type even when then is true',
+    {...arrayPieces, ...carrierCondition}, '/delivery/pieces/0', false],
+  ['D widening the outer type retains a feasible numeric object key',
+    {...carrierCondition, properties: {pieces: {type: ['array', 'object']}}}, '/delivery/pieces/0', true],
+  ['D an unknown sibling value can still make the then branch feasible',
+    {...arrayPieces, ...carrierCondition, if: {properties: {mode: {const: 'object'}}, required: ['mode']}}, '/delivery/pieces/0', true],
+  ['D a feasible guard shape does not eliminate a legal else branch',
+    {...arrayPieces, if: {properties: {mode: {const: 'object'}}, required: ['mode']}, then: forbiddenPieces}, '/delivery/pieces/0', true],
+  ['D each branch must meet the outer constraints before union', {
+    properties: {pieces: {type: 'array', items: {type: 'array'}}},
+    ...carrierCondition, else: {properties: {pieces: {type: 'array', items: {type: 'object'}}}},
+  }, '/delivery/pieces/0/0', false],
+  ['D guard constraints survive a local ref and conjunction with then omitted', {
+    ...arrayPieces, definitions: {rule: objectPieces},
+    if: {allOf: [{$ref: '#/properties/delivery/definitions/rule'}, {required: ['pieces']}]}, else: forbiddenPieces,
+  }, '/delivery/pieces/0', false],
+  ['D a provably false guard permits the omitted else',
+    {...arrayPieces, if: objectPieces, then: forbiddenPieces}, '/delivery/pieces/0', true],
+  ['D a proven true guard skips else with then omitted',
+    {...arrayPieces, if: {required: ['pieces']}, else: forbiddenPieces}, '/delivery/pieces/0', true],
+  ['D a literal false guard skips then with else omitted',
+    {...arrayPieces, if: false, then: forbiddenPieces}, '/delivery/pieces/0', true],
+] satisfies [string, JsonObject, string, boolean][]) test('B1-R01-R3 ' + name, async () => {
+  const {value, config, request} = deliveryCoordinate({type: 'object', ...described, ...rule}, path);
+  if (!allowed) {await assert.rejects(run(value, config, request), invalidCoordinate); return;}
+  const [bound] = formalOnly((await run(value, config, request)).issues);
+  assert.equal(bound?.basis, 'proposed');
+  assert(bound?.target.kind === 'field');
+  assert.equal(bound.target.location.path, path);
+});

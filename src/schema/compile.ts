@@ -329,12 +329,17 @@ export class Definition {
         else if (negated === undefined) projection = uncertain(projection);
       }
       if (projection && node.if !== undefined) {
-        // The same projection can also prove that the guard could never match
-        // the requested path. An open projection never proves a guard true.
-        const condition = guard(node.if, key, kind) ?? (same(node.if) ? undefined : false);
-        const branch = condition === undefined ? uncertain(alternative(same(node.then ?? true), same(node.else ?? true)))
-          : same((condition ? node.then : node.else) ?? true);
-        projection = intersect(projection, branch);
+        const condition = guard(node.if, key, kind);
+        if (condition !== undefined) projection = intersect(projection, same((condition ? node.then : node.else) ?? true));
+        else {
+          // Keep the outer constraints in each branch before their union. The
+          // guard's necessary shape applies to then; its complement does not
+          // describe else, since a guard can also fail on unknown values.
+          const matching = intersect(projection, same(node.if));
+          const thenShape = matching && intersect(matching, same(node.then ?? true));
+          const elseShape = intersect(projection, same(node.else ?? true));
+          projection = matching ? uncertain(alternative(thenShape, elseShape)) : elseShape;
+        }
       }
       if (node.const !== undefined || node.enum) projection = uncertain(projection);
       states.set(state, projection);
