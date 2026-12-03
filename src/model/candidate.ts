@@ -66,4 +66,5 @@ export interface CheckedIssue {
   ownerKey: string | null;
   issue: IntentIssue;
   modelKeys?: string[];
+  answerableProof?: true;
 }

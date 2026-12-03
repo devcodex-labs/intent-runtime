@@ -7,7 +7,7 @@ import { sourceValue } from '../internal/source.js';
 import { Definition } from './compile.js';
 import { ABSENT, BusinessValidator, classify, ValidationBudget, type Verdict } from './validate.js';
 
-export function checkFields(draft: CandidateDraft, materials: Record<string, unknown>, schema: Definition | undefined, extension: Definition | undefined, selection: string[], outputExtensions: boolean, validator: BusinessValidator, budget: ValidationBudget, maxBytes: number, maxDepth: number): {values: CheckedField[]; issues: CheckedIssue[]} {
+export function checkFields(draft: CandidateDraft, materials: Record<string, unknown>, schema: Definition | undefined, extension: Definition | undefined, selection: string[], outputExtensions: boolean, validator: BusinessValidator, budget: ValidationBudget, maxBytes: number, maxDepth: number, clarification = false): {values: CheckedField[]; issues: CheckedIssue[]} {
   const messages = draft.messages;
   if (Object.values(messages).some(v => !v.trim())) violation('/messages', 'STRUCTURE');
   const values: CheckedField[] = [], issues: CheckedIssue[] = [];
@@ -143,7 +143,7 @@ export function checkFields(draft: CandidateDraft, materials: Record<string, unk
         else if (verdict.status === 'invalid') { status = selected ? 'invalid' : 'invalidated'; code = selected ? 'FIELD_VALUE_INVALID' : 'FIELD_INVALIDATED'; explanation = messages.invalid; }
         else { status = 'unknown'; code = verdict.reason === 'open' ? 'FIELD_VALIDATION_UNDETERMINED' : 'FIELD_DEPENDENCY_MISSING'; explanation = verdict.reason === 'open' ? messages.open : messages.mixed; }
       }
-      const formalCode = code, formalExplanation = explanation;
+      const formalCode = code, formalExplanation = explanation, formalStatus = status;
       const nested = [...new Set((verdict?.errors ?? []).map(e => e.path).filter(p => p.startsWith(path + '/')))];
       for (const claim of formalIssues) {
         const index = draft.issues.indexOf(claim);
@@ -173,7 +173,11 @@ export function checkFields(draft: CandidateDraft, materials: Record<string, unk
       const reported = new Set([path]);
       const emit = (issueCode: string, message: string, issuePath: string, modelKeys: string[] = []): void => {
         if (!reported.has(issuePath)) {values.push({...report, path: issuePath}); reported.add(issuePath);}
-        issues.push({ownerKey: key, issue: {id: `field-${issues.length}`, code: issueCode, category: 'data', message, container, field, path: issuePath, ...(sources.length ? {sourceRefs: cloneJson(sources)} : {})}, ...(modelKeys.length ? {modelKeys} : {})});
+        // Only an exact alias backed by a surviving, selected and actionable
+        // proof can support a formal question. An unknown is a diagnostic.
+        const answerableProof = clarification && modelKeys.length > 0 && selected && code === formalCode && status === formalStatus &&
+          (formalCode === 'FIELD_REQUIRED_MISSING' && status === 'not_provided' || formalCode === 'FIELD_VALUE_INVALID' && status === 'invalid');
+        issues.push({ownerKey: key, issue: {id: `field-${issues.length}`, code: issueCode, category: 'data', message, container, field, path: issuePath, ...(sources.length ? {sourceRefs: cloneJson(sources)} : {})}, ...(modelKeys.length ? {modelKeys} : {}), ...(answerableProof ? {answerableProof: true} : {})});
       };
       const paths = nested.length ? nested : [path];
       if (formalIssues.length) {

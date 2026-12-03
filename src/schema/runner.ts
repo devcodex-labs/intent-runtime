@@ -7,6 +7,7 @@ export interface ValidationTask {
   schema?: import('../contracts/public.js').JsonObject;
   extension?: import('../contracts/public.js').JsonObject;
   selection: string[]; extensions: boolean; maxBytes: number; maxSchemaBytes: number; maxDepth: number; maxChecks: number; used: number;
+  clarification?: true;
 }
 export interface ValidationReply {
   values: import('../model/candidate.js').CheckedField[];

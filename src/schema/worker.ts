@@ -13,7 +13,7 @@ parentPort!.on('message', (task: ValidationTask) => {
   try {
     const schema = task.schema ? new Definition(task.schema, task.maxSchemaBytes, task.maxDepth) : undefined;
     const extension = task.extension ? new Definition(task.extension, task.maxSchemaBytes, task.maxDepth) : undefined;
-    const checked = checkFields(task.draft, task.materials, schema, extension, task.selection, task.extensions, validator, budget, task.maxBytes, task.maxDepth);
+    const checked = checkFields(task.draft, task.materials, schema, extension, task.selection, task.extensions, validator, budget, task.maxBytes, task.maxDepth, task.clarification);
     const expressions = checkExpressions(task.draft, task.materials, schema, contracts, task.maxBytes, task.maxDepth);
     const reply: ValidationReply = {...checked, ...expressions, used: budget.used}; parentPort!.postMessage({reply});
   } catch (cause) {

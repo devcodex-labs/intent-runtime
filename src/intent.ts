@@ -15,6 +15,11 @@ import { invariants } from './core/invariants.js';
 import type { CandidateDraft } from './model/candidate.js';
 import { intentAccess, type RecognitionLease } from './core/access.js';
 import { INSTRUCTIONS } from './model/instructions.js';
+import { CLARIFICATION_CANDIDATE_SCHEMA, CLARIFICATION_RESULT_SCHEMA } from './contracts/clarification-schema.js';
+import type { BoundIntentResult, VerifiedBinding } from './contracts/clarification.js';
+
+const CLARIFICATION_INSTRUCTIONS = INSTRUCTIONS + `
+Give each issue question a temporary key local to that issue. Leave clarification absent on explanatory or unbound questions. For a single concrete question, point to its local questionKey and target. A field target uses the issue's existing fieldTarget and ownerKey. Reference, facet and constraint targets must identify existing objects; proposedValue may name a real unresolved value for an intent, constraint or the request root. Use an empty optionKeys array for an open question. Cite real material in the issue's sources. Use a binding only if its exact tuple is available; a supplied target provides no label. Do not provide a basis, stable target identity, authorization or final question index.`;
 
 export const DEFAULT_LIMITS: Readonly<IntentLimits> = Object.freeze({maxInputBytes: 65536, maxContextBytes: 1048576, maxBaselineBytes: 1048576, maxSchemaBytes: 262144, maxRequestBytes: 3145728, maxOutputBytes: 1048576, maxDepth: 64, maxConcurrentParses: 8, maxValidationChecks: 256});
 const OUTPUT = Object.freeze({suggestions: false, evidence: false, diagnostics: false, extensions: false});
@@ -76,11 +81,15 @@ export class Intent {
     if (this.extension?.fields.some(f => this.schema?.fields.includes(f))) fail('CONFIG_INVALID');
     intentAccess.set(this, {
       assertAvailable: executor => {if (this.disposed) fail('INSTANCE_DISPOSED'); if (executor && !this.executor) fail('EXECUTOR_NOT_CONFIGURED');},
-      prepare: (request, options) => this.prepare(request, options, false),
+      prepare: (request, options) => this.#prepare(request, options, false),
+      parseClarification: (request, bindings, options) => this.#recognize(request, options, bindings),
     });
   }
   async parse(request: IntentParseRequest, options: IntentParseOptions = {}): Promise<IntentResult> {
-    const lease = this.prepare(request, options, true);
+    return this.#recognize(request, options);
+  }
+  async #recognize(request: IntentParseRequest, options: IntentParseOptions = {}, bindings?: readonly VerifiedBinding[]): Promise<BoundIntentResult> {
+    const lease = this.#prepare(request, options, true, bindings);
     const work = lease.hold(async () => {
       let reply: ModelReply;
       try {reply = await this.executor!.generate(lease.request);}
@@ -103,7 +112,7 @@ export class Intent {
     catch (cause) {if (cause instanceof IntentError) throw cause; throw new IntentError('INTERNAL_PROCESSING_FAILED', {stage: 'output', cause});}
     finally {lease.close();}
   }
-  private prepare(request: IntentParseRequest, options: IntentParseOptions = {}, executor = false): RecognitionLease {
+  #prepare(request: IntentParseRequest, options: IntentParseOptions = {}, executor = false, bindings?: readonly VerifiedBinding[]): RecognitionLease<BoundIntentResult> {
     if (this.disposed) fail('INSTANCE_DISPOSED');
     const opt = dataKeys(options, ['signal'], 'INPUT_INVALID');
     if (opt.signal !== undefined && !(opt.signal instanceof AbortSignal)) fail('INPUT_INVALID');
@@ -127,7 +136,9 @@ export class Intent {
     if (flags.extensions && !this.extension) fail('SCHEMA_NOT_CONFIGURED', 'input', '/extensionSchema');
     const combinedRequest: Record<string, unknown> = {...raw, fields: raw.fields ?? [], output: flags};
     const full = {...this.staticMaterials, request: combinedRequest};
-    const input = snapshot(full, {maxBytes: this.limits.maxRequestBytes, maxDepth: this.limits.maxDepth, limit: 'maxRequestBytes', stage: 'input', path: '/materials'});
+    const {clarificationBindings, ...input} = snapshot({...full, ...(bindings ? {clarificationBindings: bindings} : {})}, {maxBytes: this.limits.maxRequestBytes, maxDepth: this.limits.maxDepth, limit: 'maxRequestBytes', stage: 'input', path: '/materials'});
+    const candidateSchema = clarificationBindings ? CLARIFICATION_CANDIDATE_SCHEMA : CANDIDATE_SCHEMA;
+    const resultSchema = clarificationBindings ? CLARIFICATION_RESULT_SCHEMA : INTENT_RESULT_SCHEMA;
     if (executor && !this.executor) fail('EXECUTOR_NOT_CONFIGURED');
     if (signal?.aborted) fail('REQUEST_ABORTED');
     if (this.jobs.size >= this.limits.maxConcurrentParses) throw new IntentError('RESOURCE_LIMIT', {details: {limit: 'maxConcurrentParses', allowed: this.limits.maxConcurrentParses, observed: this.jobs.size + 1, unit: 'calls'}});
@@ -152,7 +163,7 @@ export class Intent {
       job.physicalCount++;
       try {return await work();} finally {job.physicalCount--; release();}
     };
-    const validate = async (text: string): Promise<IntentResult> => {
+    const validate = async (text: string): Promise<BoundIntentResult> => {
       alive();
       if (job.logicalDone) fail('HOST_SUBMISSION_CONFLICT', 'transport');
       if (typeof text !== 'string') violation();
@@ -160,26 +171,26 @@ export class Intent {
       if (!text.trim()) violation();
       let decoded; try { decoded = decodeJson(text, this.limits.maxDepth); } catch (cause) { if (cause instanceof IntentError) throw cause; return violation(); }
       measure(decoded, {maxBytes: this.limits.maxOutputBytes, maxDepth: this.limits.maxDepth, limit: 'maxOutputBytes', stage: 'validation', invalid: 'MODEL_OUTPUT_INVALID'});
-      this.contracts.candidate(CANDIDATE_SCHEMA, decoded); const draft = decoded as unknown as CandidateDraft;
+      this.contracts.candidate(candidateSchema, decoded); const draft = decoded as unknown as CandidateDraft;
       if (Object.values(draft.messages).some(v => !v.trim())) violation('/messages', 'STRUCTURE');
       const materials = {...this.staticMaterials, ...input.request}; delete (materials as Record<string, unknown>).language;
       const needsValidation = selected.length || flags.extensions || draft.observations.length || draft.issues.some(q => q.fieldTarget || q.code.startsWith('FIELD_')) || draft.constraints.some(c => c.expressionJson !== null) || draft.nodes.some(n => n.priorRef) || input.request.baseline !== undefined;
-      const checked = needsValidation ? await this.runner.run({draft, materials, ...(this.schema ? {schema: this.schema.declaration} : {}), ...(this.extension ? {extension: this.extension.declaration} : {}), selection: selected, extensions: flags.extensions, maxBytes: this.limits.maxOutputBytes, maxSchemaBytes: this.limits.maxSchemaBytes, maxDepth: this.limits.maxDepth, maxChecks: budget.max, used: budget.used}, job.controller.signal, used => {budget.used = used;}) : {values: [], issues: [], used: 0, expressions: [], inputPaths: []}; alive();
+      const checked = needsValidation ? await this.runner.run({draft, materials, ...(this.schema ? {schema: this.schema.declaration} : {}), ...(this.extension ? {extension: this.extension.declaration} : {}), selection: selected, extensions: flags.extensions, maxBytes: this.limits.maxOutputBytes, maxSchemaBytes: this.limits.maxSchemaBytes, maxDepth: this.limits.maxDepth, maxChecks: budget.max, used: budget.used, ...(clarificationBindings ? {clarification: true} : {})}, job.controller.signal, used => {budget.used = used;}) : {values: [], issues: [], used: 0, expressions: [], inputPaths: []}; alive();
       budget.used = checked.used;
-      const result = assemble(draft, materials, checked.values, checked.issues, flags, {expressions: new Map(checked.expressions.map(e => [e.key, e.value])), inputPaths: new Set(checked.inputPaths), maxBytes: this.limits.maxOutputBytes, maxDepth: this.limits.maxDepth});
+      const result = assemble(draft, materials, checked.values, checked.issues, flags, {expressions: new Map(checked.expressions.map(e => [e.key, e.value])), inputPaths: new Set(checked.inputPaths), maxBytes: this.limits.maxOutputBytes, maxDepth: this.limits.maxDepth, ...(clarificationBindings ? {clarificationBindings} : {})});
       if (flags.diagnostics) result.diagnostics = {durationMs: performance.now() - started, modelCallCount: executor ? 1 : 0};
       measure(result, {maxBytes: this.limits.maxOutputBytes, maxDepth: this.limits.maxDepth, limit: 'maxOutputBytes', stage: 'output'});
       invariants(result, draft);
-      if (!this.contracts.valid(INTENT_RESULT_SCHEMA, result)) throw new IntentError('INTERNAL_PROCESSING_FAILED', {stage: 'output'});
+      if (!this.contracts.valid(resultSchema, result)) throw new IntentError('INTERNAL_PROCESSING_FAILED', {stage: 'output'});
       alive(); return result;
     };
-    const accept = async (text: string): Promise<IntentResult> => {
+    const accept = async (text: string): Promise<BoundIntentResult> => {
       const work = hold(() => validate(text));
       try {return await Promise.race([work, terminated.then(error => {throw error;})]);}
       catch (cause) {if (cause instanceof IntentError) throw cause; throw new IntentError('INTERNAL_PROCESSING_FAILED', {stage: 'output', cause});}
     };
     return {
-      request: {instructions: INSTRUCTIONS, input: cloneJson(input) as unknown as JsonObject, outputSchema: cloneJson(CANDIDATE_SCHEMA), signal: job.controller.signal},
+      request: {instructions: clarificationBindings ? CLARIFICATION_INSTRUCTIONS : INSTRUCTIONS, input: cloneJson(input) as unknown as JsonObject, outputSchema: cloneJson(candidateSchema), signal: job.controller.signal},
       terminated, accept, hold,
       close: cleanup,
       abort: error => {if (!job.logicalDone) job.controller.abort(error);},
