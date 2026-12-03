@@ -18,15 +18,26 @@ interface Atom { schema: SchemaNode; reads: Set<string> | null; presence: Set<st
 export interface FieldPlan { rule: SchemaNode; reads: Set<string>; valueReads: Set<string>; presenceReads: Set<string>; required: boolean; certainRule(knownValues: Set<string>, knownPresence: Set<string>): SchemaNode }
 type CoordinateVerdict = 'allowed' | 'forbidden' | 'unknown';
 type CoordinateKind = 'object' | 'array' | 'leaf';
+type CoordinateProjection = {kinds: number[]; uncertain: boolean} | null;
+const objectKind = 1, arrayKind = 2;
 
-function intersect(left: CoordinateVerdict, right: CoordinateVerdict): CoordinateVerdict {
-  if (left === 'forbidden' || right === 'forbidden') return 'forbidden';
-  return left === 'unknown' || right === 'unknown' ? 'unknown' : 'allowed';
+// Each slot describes the same path prefix in both operands. A conjunction
+// cannot use an object at a prefix in one rule and an array in another.
+function intersect(left: CoordinateProjection, right: CoordinateProjection): CoordinateProjection {
+  if (!left || !right) return null;
+  const kinds = left.kinds.map((kind, index) => kind & right.kinds[index]!);
+  return kinds.includes(0) ? null : {kinds, uncertain: left.uncertain || right.uncertain};
 }
 
-function alternative(verdicts: CoordinateVerdict[]): CoordinateVerdict {
-  if (verdicts.includes('allowed')) return 'allowed';
-  return verdicts.includes('unknown') ? 'unknown' : 'forbidden';
+function alternative(left: CoordinateProjection, right: CoordinateProjection): CoordinateProjection {
+  if (!left || !right) return left ?? right;
+  // An upper bound on shapes. Relationships between different prefixes and
+  // oneOf exclusivity may require instance values, so keep them uncertain.
+  return {kinds: left.kinds.map((kind, index) => kind | right.kinds[index]!), uncertain: true};
+}
+
+function uncertain(projection: CoordinateProjection): CoordinateProjection {
+  return projection && {...projection, uncertain: true};
 }
 
 export class Definition {
@@ -215,12 +226,34 @@ export class Definition {
     return visit(this.normalized, parts);
   }
 
-  /** Classify a coordinate's shape without inventing an instance or a field value. */
-  coordinate(parts: string[], maxDepth: number): CoordinateVerdict {
-    const memo = new WeakMap<object, Map<string, CoordinateVerdict>>();
+  private validationRule(rules: SchemaNode[]): SchemaNode {
+    return {$schema: 'http://json-schema.org/draft-07/schema#', definitions: {__intent_source: this.normalized}, allOf: rules};
+  }
+
+  /** Project the shape of a path onto its known prefixes, without supplying instance values. */
+  coordinate(path: string[], maxDepth: number, validateName: (rule: SchemaNode, name: string) => boolean): CoordinateVerdict {
+    const parts = path.slice(0, maxDepth);
+    const memo = new WeakMap<object, Map<string, CoordinateProjection>>();
+    const nameResults = new WeakMap<object, Map<string, boolean>>();
     const indexes = parts.map(key => /^(0|[1-9][0-9]*)$/.test(key) && Number(key) < 0xffffffff ? Number(key) : undefined);
+    const possibleKinds = indexes.map(index => index === undefined ? objectKind : objectKind | arrayKind);
+    const kindBit = (kind: CoordinateKind) => kind === 'array' ? arrayKind : objectKind;
+    const unrestricted = (index: number, kind: CoordinateKind): CoordinateProjection => ({
+      kinds: kind === 'leaf' ? [] : [kindBit(kind), ...possibleKinds.slice(index + 1)], uncertain: false,
+    });
     const allowsKind = (node: Record<string, any>, kind: CoordinateKind) => kind === 'leaf' || node.type === undefined ||
       (Array.isArray(node.type) ? node.type : [node.type]).includes(kind);
+    const allowsName = (raw: SchemaNode, key: string): boolean => {
+      const rule = this.dereference(raw);
+      if (typeof rule === 'boolean') return rule;
+      const results = nameResults.get(rule) ?? new Map<string, boolean>();
+      nameResults.set(rule, results);
+      const cached = results.get(key);
+      if (cached !== undefined) return cached;
+      const valid = validateName(this.validationRule([rule]), key);
+      results.set(key, valid);
+      return valid;
+    };
 
     // A guard is only decided when the coordinate itself proves it. In
     // particular, constraints on sibling values are still undetermined.
@@ -234,71 +267,82 @@ export class Definition {
       return proven ? true : undefined;
     };
 
-    const visit = (raw: SchemaNode, index: number, kind: CoordinateKind, depth: number): CoordinateVerdict => {
-      if (depth > maxDepth) return 'unknown';
+    const visit = (raw: SchemaNode, index: number, kind: CoordinateKind, depth: number): CoordinateProjection => {
+      if (depth > maxDepth) return uncertain(unrestricted(index, kind));
       const node = this.dereference(raw);
-      if (typeof node === 'boolean') return node ? 'allowed' : 'forbidden';
-      if (!allowsKind(node, kind)) return 'forbidden';
+      if (typeof node === 'boolean') return node ? unrestricted(index, kind) : null;
+      if (!allowsKind(node, kind)) return null;
       const key = parts[index], state = `${index}:${kind}`;
-      const states = memo.get(node) ?? new Map<string, CoordinateVerdict>();
+      const states = memo.get(node) ?? new Map<string, CoordinateProjection>();
       memo.set(node, states);
       const cached = states.get(state);
       if (cached !== undefined) return cached;
 
-      const next = (rule: SchemaNode): CoordinateVerdict => {
-        if (index + 1 === parts.length) return visit(rule, index + 1, 'leaf', depth + 1);
-        const objectPath = visit(rule, index + 1, 'object', depth + 1);
-        return indexes[index + 1] === undefined ? objectPath
-          : alternative([objectPath, visit(rule, index + 1, 'array', depth + 1)]);
+      const next = (rule: SchemaNode): CoordinateProjection => {
+        const offset = index + 1;
+        let child = visit(rule, offset, offset === parts.length ? 'leaf' : 'object', depth + 1);
+        if (indexes[offset] !== undefined) child = alternative(child, visit(rule, offset, 'array', depth + 1));
+        return child && {kinds: [kindBit(kind), ...child.kinds], uncertain: child.uncertain};
       };
-      const childShape = (): CoordinateVerdict => {
-        if (kind === 'leaf') return 'allowed';
+      const childShape = (): CoordinateProjection => {
+        if (kind === 'leaf') return unrestricted(index, kind);
         if (kind === 'array') {
           const item = indexes[index]!;
-          if (node.maxItems !== undefined && item >= node.maxItems) return 'forbidden';
+          if (node.maxItems !== undefined && item >= node.maxItems) return null;
           const rule = Array.isArray(node.items) ? node.items[item] ?? node.additionalItems : node.items;
           return next(rule ?? true);
         }
         const named = Object.hasOwn(node.properties ?? {}, key!);
-        const nameRule = node.propertyNames === undefined ? true : this.dereference(node.propertyNames);
-        if (nameRule === false || node.maxProperties === 0 || node.strictSchema && !named) return 'forbidden';
+        if (node.maxProperties === 0 || node.strictSchema && !named) return null;
+        if (node.propertyNames !== undefined && !allowsName(node.propertyNames, key!)) return null;
         const rules: SchemaNode[] = named ? [node.properties[key!]] : [];
         for (const [pattern, rule] of Object.entries(node.patternProperties ?? {})) {
           if (new RegExp(pattern, 'u').test(key!)) rules.push(rule as SchemaNode);
         }
         if (!rules.length) rules.push(node.additionalProperties ?? true);
-        return rules.reduce<CoordinateVerdict>((verdict, rule) => verdict === 'forbidden' ? verdict : intersect(verdict, next(rule)),
-          nameRule === true ? 'allowed' : 'unknown');
+        return rules.reduce<CoordinateProjection>((result, rule) => result && intersect(result, next(rule)), unrestricted(index, kind));
       };
 
-      let verdict = childShape();
+      let projection = childShape();
       const same = (rule: SchemaNode) => visit(rule, index, kind, depth + 1);
       for (const rule of node.allOf ?? []) {
-        if (verdict === 'forbidden') break;
-        verdict = intersect(verdict, same(rule));
+        if (!projection) break;
+        projection = intersect(projection, same(rule));
       }
-      if (verdict !== 'forbidden' && node.anyOf) verdict = intersect(verdict, alternative(node.anyOf.map(same)));
-      if (verdict !== 'forbidden' && node.oneOf) {
-        const possible = (node.oneOf as SchemaNode[]).map(same).filter(value => value !== 'forbidden');
-        verdict = intersect(verdict, possible.length > 1 ? 'unknown' : possible[0] ?? 'forbidden');
-      }
-      if (verdict !== 'forbidden' && node.not !== undefined) {
-        const negated = guard(node.not, key, kind);
-        verdict = intersect(verdict, negated === true ? 'forbidden' : negated === false ? 'allowed' : 'unknown');
-      }
-      if (verdict !== 'forbidden' && node.if !== undefined) {
-        const condition = guard(node.if, key, kind);
-        if (condition !== undefined) verdict = intersect(verdict, same((condition ? node.then : node.else) ?? true));
-        else {
-          const thenShape = same(node.then ?? true), elseShape = same(node.else ?? true);
-          verdict = intersect(verdict, thenShape === elseShape ? thenShape : 'unknown');
+      if (projection && kind === 'object' && node.dependencies) {
+        // The path itself supplies the trigger. Other sibling keys might be
+        // present, but their dependencies cannot be assumed to apply.
+        if (Object.hasOwn(node.dependencies, key!)) {
+          const rule = node.dependencies[key!];
+          projection = Array.isArray(rule)
+            ? (rule.every(name => name === key) ? projection : uncertain(projection))
+            : intersect(projection, same(rule));
         }
+        if (Object.keys(node.dependencies).some(name => name !== key)) projection = uncertain(projection);
       }
-      if (verdict === 'allowed' && (node.dependencies || node.const !== undefined || node.enum)) verdict = 'unknown';
-      states.set(state, verdict);
-      return verdict;
+      for (const rules of [node.anyOf, node.oneOf]) {
+        if (projection && rules) projection = intersect(projection, (rules as SchemaNode[]).map(same).reduce(alternative, null));
+      }
+      if (projection && node.not !== undefined) {
+        const negated = guard(node.not, key, kind);
+        if (negated === true) projection = null;
+        else if (negated === undefined) projection = uncertain(projection);
+      }
+      if (projection && node.if !== undefined) {
+        // The same projection can also prove that the guard could never match
+        // the requested path. An open projection never proves a guard true.
+        const condition = guard(node.if, key, kind) ?? (same(node.if) ? undefined : false);
+        const branch = condition === undefined ? uncertain(alternative(same(node.then ?? true), same(node.else ?? true)))
+          : same((condition ? node.then : node.else) ?? true);
+        projection = intersect(projection, branch);
+      }
+      if (node.const !== undefined || node.enum) projection = uncertain(projection);
+      states.set(state, projection);
+      return projection;
     };
-    return visit(this.normalized, 0, 'object', 0);
+    const projection = visit(this.normalized, 0, 'object', 0);
+    if (!projection) return 'forbidden';
+    return projection.uncertain || path.length > parts.length ? 'unknown' : 'allowed';
   }
 
   plan(field: string, directory: readonly string[] = this.fields): FieldPlan {
@@ -321,7 +365,7 @@ export class Definition {
       }
     }
     const obligations = [...selected].filter(a => !a.required || a.required === field);
-    const bundle = (atoms: Atom[]): SchemaNode => ({$schema: 'http://json-schema.org/draft-07/schema#', definitions: {__intent_source: this.normalized}, allOf: atoms.map(a => a.schema)});
+    const bundle = (atoms: Atom[]): SchemaNode => this.validationRule(atoms.map(a => a.schema));
     return {rule: bundle(obligations), reads: new Set([...valueReads, ...presenceReads]), valueReads, presenceReads, required: [...selected].some(a => a.required === field), certainRule: (knownValues, knownPresence) => bundle(obligations.filter(a => [...a.reads ?? names].every(n => knownValues.has(n)) && [...a.presence ?? names].every(n => knownPresence.has(n))))};
   }
   /** Detect relevant prose, pruning dependencies only with known instance absence. */

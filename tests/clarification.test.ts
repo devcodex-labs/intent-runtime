@@ -499,3 +499,85 @@ test('B1-R01 coordinate work reuses the existing validation budget per distinct 
   extra.fieldTarget!.path = '/delivery/other';
   await assert.rejects(run(value, bounded, request), {code: 'RESOURCE_LIMIT', stage: 'validation', details: {limit: 'maxValidationChecks', allowed: 1, observed: 2, unit: 'calls'}});
 });
+
+const dependentShape = {properties: {ghost: closedDelivery}};
+const conflictingPieces = {allOf: [
+  {properties: {pieces: {type: 'object'}}},
+  {properties: {pieces: {type: 'array'}}},
+]};
+const referencedNameRule = {$ref: '#/properties/delivery/definitions/name'};
+const composedNameRule = {
+  definitions: {name: {pattern: '^city/'}},
+  propertyNames: {allOf: [referencedNameRule, {not: {const: 'city/old'}}]},
+};
+
+for (const [name, rule, path, allowed] of [
+  ['A propertyNames excludes the actual key', {propertyNames: {pattern: '^city$'}}, '/delivery/ghost', false],
+  ['A propertyNames permits an actual key', {propertyNames: {pattern: '^city$'}}, '/delivery/city', true],
+  ['A referenced and composed name rule excludes a decoded key', composedNameRule, '/delivery/city~1old', false],
+  ['A referenced and composed name rule permits a decoded key', composedNameRule, '/delivery/city~1area~0code', true],
+  ['B path presence triggers a false dependency', {dependencies: {ghost: false}}, '/delivery/ghost', false],
+  ['B a sibling dependency has no known trigger', {dependencies: {ghost: false}}, '/delivery/city', true],
+  ['B triggered schema dependency carries a nested exclusion', {dependencies: {ghost: dependentShape}}, '/delivery/ghost/extra', false],
+  ['B triggered schema dependency retains a legal child', {dependencies: {ghost: dependentShape}}, '/delivery/ghost/city', true],
+  ['B unknown sibling presence does not make a conditional exclusion definite',
+    {if: {required: ['restricted']}, then: {dependencies: {ghost: false}}}, '/delivery/ghost', true],
+  ['B unknown sibling value does not make a conditional exclusion definite',
+    {if: {required: ['mode'], properties: {mode: {const: 'restricted'}}}, then: {dependencies: {ghost: false}}}, '/delivery/ghost', true],
+  ['B path presence decides the guard and triggers the dependency',
+    {if: {required: ['ghost']}, then: {dependencies: {ghost: false}}}, '/delivery/ghost', false],
+  ['A and B a disallowed name rules out the guard and activates the else constraint',
+    {if: {propertyNames: {pattern: '^city$'}}, else: {dependencies: {ghost: false}}}, '/delivery/ghost', false],
+  ['A and B a possible name keeps the legal conditional alternative',
+    {if: {propertyNames: {pattern: '^city$'}}, else: {dependencies: {ghost: false}}}, '/delivery/city', true],
+  ['C allOf requires a shared container at the same prefix', conflictingPieces, '/delivery/pieces/0', false],
+  ['C a conflicting optional prefix leaves other keys open', conflictingPieces, '/delivery/city', true],
+  ['C compatible rules permit the numeric object key', {allOf: [
+    {properties: {pieces: {type: 'object'}}}, {properties: {pieces: {properties: {'0': city}, additionalProperties: false}}},
+  ]}, '/delivery/pieces/0', true],
+  ['C an anyOf branch keeps the shared array index possible', {
+    properties: {pieces: {type: 'array', items: city}},
+    anyOf: conflictingPieces.allOf,
+  }, '/delivery/pieces/0', true],
+  ['C a reference and a second conjunct constrain the same deeper prefix', {
+    definitions: {piece: {properties: {window: {type: 'object'}}}},
+    allOf: [
+      {properties: {pieces: {$ref: '#/properties/delivery/definitions/piece'}}},
+      {properties: {pieces: {properties: {window: {type: 'array'}}}}},
+    ],
+  }, '/delivery/pieces/window/0', false],
+] satisfies [string, JsonObject, string, boolean][]) test('B1-R01-R2 ' + name, async () => {
+  const {value, config, request} = deliveryCoordinate({type: 'object', ...described, ...rule}, path);
+  if (!allowed) {await assert.rejects(run(value, config, request), invalidCoordinate); return;}
+  const [bound] = formalOnly((await run(value, config, request)).issues);
+  assert.equal(bound?.basis, 'proposed');
+  assert(bound?.target.kind === 'field');
+  assert.equal(bound.target.location.path, path);
+});
+
+test('B1-R01-R2 known-name validation shares the worker budget and reuses a resolved name rule', async () => {
+  const clause = {propertyNames: referencedNameRule};
+  const {value, config, request} = deliveryCoordinate({type: 'object', ...described,
+    definitions: {name: {pattern: '^city$'}}, allOf: [clause, clause]}, '/delivery/city');
+  const result = await run(value, {...config, limits: {maxValidationChecks: 2}}, request);
+  assert.equal(formalOnly(result.issues)[0]?.basis, 'proposed');
+  await assert.rejects(run(value, {...config, limits: {maxValidationChecks: 1}}, request),
+    {code: 'RESOURCE_LIMIT', stage: 'validation', details: {limit: 'maxValidationChecks', allowed: 1, observed: 2, unit: 'calls'}});
+});
+
+test('B1-R01-R2 known-name exclusions do not reclassify ordinary or legacy diagnostics', async () => {
+  const path = '/delivery/ghost';
+  const {value, claim, config, request} = deliveryCoordinate({type: 'object', ...described,
+    propertyNames: {pattern: '^city$'}}, path);
+  delete claim.clarification;
+  const internal = await run(value, config, request);
+  assert(internal.issues.some(issue => issue.path === path));
+  assert.deepEqual(formalOnly(internal.issues), []);
+  const legacy = {...value, issues: [{...claim, questions: claim.questions.map(({key: _key, ...question}) => question)}]};
+  const intent = new Intent({...config, executor: model(() => legacy)!});
+  try {
+    const result = await intent.parse(request);
+    assert(result.issues.some(issue => issue.path === path));
+    assert.deepEqual(formalOnly(result.issues), []);
+  } finally {await intent.dispose();}
+});

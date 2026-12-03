@@ -55,7 +55,9 @@ export function checkFields(draft: CandidateDraft, materials: Record<string, unk
       const checked = checkedCoordinates.get(spec) ?? new Set<string>();
       if (!checked.has(t.path)) {
         budget.take();
-        if (spec.coordinate(parts, maxDepth) === 'forbidden') violation('/issues/' + i + '/fieldTarget/path', 'SEMANTIC_INVARIANT');
+        if (spec.coordinate(parts, maxDepth, (rule, name) => validator.validate(rule, name, budget).valid) === 'forbidden') {
+          violation('/issues/' + i + '/fieldTarget/path', 'SEMANTIC_INVARIANT');
+        }
         checked.add(t.path);
         checkedCoordinates.set(spec, checked);
       }
