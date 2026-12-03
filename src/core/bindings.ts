@@ -1,15 +1,14 @@
 import type {AnswerRef, Binding, ClarificationMaterials, ClarificationTarget, FieldAddress, Response, VerifiedBinding} from '../contracts/clarification.js';
 import type {EffectiveIntentSnapshot, JsonObject, JsonValue, SourceRef} from '../contracts/public.js';
-import {fail} from '../contracts/errors.js';
+import {fail, isAnswerableIssueCode} from '../contracts/errors.js';
 import {plain} from '../internal/json.js';
 import {escapeToken, resolve, tokens} from '../internal/pointer.js';
 import type {CoordinateCheck, KnownNullCheck} from '../schema/runner.js';
 import {indexSnapshot} from './invariants.js';
 
 export type SnapshotIndex = ReturnType<typeof indexSnapshot>;
-export type AnswerBinding = VerifiedBinding & Pick<Binding, 'answerForm'>;
-export type AcceptedAnswer = {answerRef: AnswerRef; binding: AnswerBinding; response: Response; value?: JsonValue; priorValue?: JsonValue; selectedOptionId?: string};
-export type PreparedAnswers = {bindings: AnswerBinding[]; answers: AcceptedAnswer[]; coordinates: CoordinateCheck[]; knownNulls: KnownNullCheck[]; baseline?: SnapshotIndex};
+export type AcceptedAnswer = {answerRef: AnswerRef; binding: VerifiedBinding; response: Response; value?: JsonValue; priorValue?: JsonValue; selectedOptionId?: string};
+export type PreparedAnswers = {bindings: VerifiedBinding[]; answers: AcceptedAnswer[]; coordinates: CoordinateCheck[]; knownNulls: KnownNullCheck[]; baseline?: SnapshotIndex};
 
 export const fieldPath = (field: string) => '/' + escapeToken(field);
 export const fieldIdentity = ({container, intentId, field}: FieldAddress) => JSON.stringify([container, intentId, field]);
@@ -96,7 +95,7 @@ export function answerTargetKey(target: ClarificationTarget): string | undefined
   }
 }
 
-function knownRef(value: unknown, verified: AnswerBinding, index: SnapshotIndex | undefined, materials: Record<string, unknown>, path: string): JsonValue {
+function knownRef(value: unknown, verified: VerifiedBinding, index: SnapshotIndex | undefined, materials: Record<string, unknown>, path: string): JsonValue {
   const ref = object(value, path, ['root', 'pointer'], ['quote']) as SourceRef;
   const parts = pointer(ref.pointer, path + '/pointer');
   if (ref.root !== 'baseline' && ref.root !== 'context') inputError(path + '/root');
@@ -166,7 +165,7 @@ export function prepareAnswers(materials: Record<string, unknown>, hasInput: boo
   for (const key of ['bindings', 'responses'] as const) if (!Array.isArray(raw[key])) inputError(root + '/' + key);
   const request = raw as ClarificationMaterials;
   if (!hasInput && !request.responses.length) inputError(root + '/responses');
-  const bindings = new Map<string, AnswerBinding>(), targets = new Set<string>();
+  const bindings = new Map<string, VerifiedBinding>(), targets = new Set<string>();
   const coordinates: CoordinateCheck[] = [];
   const knownNulls: KnownNullCheck[] = [];
   const priorValues = new Map<string, JsonValue>();
@@ -181,7 +180,7 @@ export function prepareAnswers(materials: Record<string, unknown>, hasInput: boo
     checkTarget(index, target, path + '/target', baseline?.coverage === 'complete');
     if (target.kind === 'field' && target.location.path !== fieldPath(target.location.field)) coordinates.push({location: target.location, path: path + '/target/location/path'});
     const issue = object(r.issue, path + '/issue', ['category', 'code']);
-    if (!hasId(issue.code) || !issue.code.trim()) inputError(path + '/issue/code');
+    if (typeof issue.code !== 'string' || !isAnswerableIssueCode(issue.code)) inputError(path + '/issue/code');
     if (!['ambiguity', 'missing', 'conflict', 'data'].includes(issue.category as string) ||
         (target.kind === 'field') !== (issue.category === 'data') || target.kind === 'constraint' && !['ambiguity', 'conflict'].includes(issue.category as string)) inputError(path + '/issue/category');
     const form = object(r.answerForm, path + '/answerForm', ['kind'], ['options']);
@@ -196,7 +195,7 @@ export function prepareAnswers(materials: Record<string, unknown>, hasInput: boo
         ids.add(option.id);
       }
     } else inputError(path + '/answerForm/kind');
-    const binding: AnswerBinding = {binding: {scopeRef: request.scopeRef, ref: rawBinding.ref, revision: rawBinding.revision},
+    const binding: VerifiedBinding = {binding: {scopeRef: request.scopeRef, ref: rawBinding.ref, revision: rawBinding.revision},
       target, issue: rawBinding.issue, origin: rawBinding.origin, state: rawBinding.state, answerForm: rawBinding.answerForm};
     const actual = targetPointer(index, target);
     const known = actual ? resolve(baseline, actual.slice('/baseline'.length)) : undefined;
@@ -222,7 +221,7 @@ export function prepareAnswers(materials: Record<string, unknown>, hasInput: boo
       if (targets.has(key)) inputError(path + '/target');
       targets.add(key);
     }
-    bindings.set(rawBinding.ref, {...binding, ...(verifiedValue !== undefined ? {knownValue: {target, value: verifiedValue}} : {})});
+    bindings.set(rawBinding.ref, {...binding, ...(verifiedValue !== undefined ? {knownValue: verifiedValue} : {})});
   }
   const seen = new Set<string>(), writers = new Set<string>();
   const answers = request.responses.map((response, i): AcceptedAnswer => {

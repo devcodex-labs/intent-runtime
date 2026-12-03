@@ -31,11 +31,11 @@ export function settleScope(scope: LocalScope, spec: Definition | undefined, val
   const reverse = new Map(directory.map(name => [name, new Set<string>()]));
   const neighbors = new Map(directory.map(name => [name, new Set<string>()]));
   const connect = (left: string, right: string) => {neighbors.get(left)?.add(right); neighbors.get(right)?.add(left);};
-  for (const name of declared) {
-    // Directory-wide planning is part of the shared proof budget, even when
-    // some of the declared fields never need a validation call.
+  // Conditional and dynamic rules can govern an inherited field outside the
+  // root declaration. Plan over the directory, then validate only reached fields.
+  if (spec) for (const name of directory) {
     budget.take();
-    const plan = spec!.plan(name, directory);
+    const plan = spec.plan(name, directory);
     plans.set(name, plan);
     for (const read of plan.reads) {
       reverse.get(read)?.add(name);
@@ -43,7 +43,8 @@ export function settleScope(scope: LocalScope, spec: Definition | undefined, val
     }
   }
   const candidates = cloneJson(before);
-  for (const answer of answers) if (answer.eligible && answer.value !== undefined) put(candidates, answer.field, answer.value);
+  const writable = ({field, eligible}: LocalFieldAnswer) => eligible && declared.has(field);
+  for (const answer of answers) if (writable(answer) && answer.value !== undefined) put(candidates, answer.field, answer.value);
   // An unbounded semantic read on a direct answer cannot prove independence.
   for (const name of direct) if (spec?.needsSemantics(name, candidates, new Set())) for (const other of directory) connect(name, other);
 
@@ -85,7 +86,9 @@ export function settleScope(scope: LocalScope, spec: Definition | undefined, val
   const attempt = (group: LocalFieldAnswer[], seed: JsonObject): Trial => {
     const view = cloneJson(seed), updates: JsonObject = {}, removed = new Set<string>(), changed = new Set<string>();
     const writes = new Set(group.map(answer => answer.field));
-    for (const {field, eligible, value} of group) if (eligible && value !== undefined) {
+    for (const answer of group) {
+      const {field, value} = answer;
+      if (!writable(answer) || value === undefined) continue;
       put(view, field, value);
       if (!Object.hasOwn(before, field) || !equalJson(before[field], value)) {
         changed.add(field); put(updates, field, value);
@@ -93,8 +96,9 @@ export function settleScope(scope: LocalScope, spec: Definition | undefined, val
     }
     const failures = new Map<string, 'invalid' | 'unknown'>();
     const checkDirect = () => {
-      for (const {field, eligible, value} of group) {
-        const proof = eligible && value !== undefined ? check(field, view) : 'unknown';
+      for (const answer of group) {
+        const {field, value} = answer;
+        const proof = writable(answer) && value !== undefined ? check(field, view) : 'unknown';
         if (proof !== 'valid') failures.set(field, proof);
       }
       return failures.size === 0;

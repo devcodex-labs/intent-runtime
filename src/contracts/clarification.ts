@@ -27,9 +27,9 @@ export type Binding = {
   ref: string;
   revision: number;
   target: ClarificationTarget;
-  issue: VerifiedBinding['issue'];
-  origin: VerifiedBinding['origin'];
-  state: VerifiedBinding['state'];
+  issue: Pick<IntentIssue, 'code'> & {category: Exclude<IntentIssue['category'], 'context'>};
+  origin: 'issued' | 'declared';
+  state: 'pending' | 'answered' | 'closed';
   answerForm: AnswerForm;
   knownValueRef?: SourceRef;
 };
@@ -76,15 +76,8 @@ export type AnswerDraft = {
 export type BoundDraft = ClarificationDraft & {answers?: AnswerDraft[]};
 export type AnswerFieldEvidence = NonNullable<AnswerDraft['field']> & {answerRef: AnswerRef; value: JsonValue};
 
-// Only the private recognition entry point receives these records. The producer
-// must have verified the caller's independent declaration and exact value
-// association before passing them here.
-export type VerifiedBinding = Readonly<{
+// Produced by preflight after verifying the exact target of any known value.
+export type VerifiedBinding = Readonly<Pick<Binding, 'target' | 'issue' | 'origin' | 'state' | 'answerForm'> & {
   binding: BindingRef;
-  target: ClarificationTarget;
-  issue: Pick<IntentIssue, 'code'> & {category: Exclude<IntentIssue['category'], 'context'>};
-  origin: 'issued' | 'declared';
-  state: 'pending' | 'answered' | 'closed';
-  answerForm?: AnswerForm;
-  knownValue?: {target: ClarificationTarget; value: JsonValue};
+  knownValue?: JsonValue;
 }>;

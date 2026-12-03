@@ -9,6 +9,11 @@ const messages: Record<IntentErrorCode, string> = {
   INTERNAL_PROCESSING_FAILED: 'Internal processing failed.', HOST_REQUEST_NOT_FOUND: 'Host request not found.', HOST_SUBMISSION_CONFLICT: 'Host submission conflict.',
 };
 export function isTechnicalErrorCode(code: string): boolean {return Object.hasOwn(messages, code);}
+export function isAnswerableIssueCode(code: string): boolean {
+  return !!code.trim() && !isTechnicalErrorCode(code) && ![
+    'PROCESSING_INCOMPLETE', 'CONTEXT_INCOMPLETE', 'FIELD_VALIDATION_UNDETERMINED', 'FIELD_DEPENDENCY_MISSING', 'FIELD_APPLICABILITY_UNKNOWN',
+  ].includes(code);
+}
 function defaultStage(code: IntentErrorCode): IntentErrorStage {
   if (code === 'INTERNAL_PROCESSING_FAILED') return 'validation';
   if (code.startsWith('HOST_')) return 'transport';

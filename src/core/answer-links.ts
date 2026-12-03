@@ -1,4 +1,4 @@
-import type {AnswerFieldEvidence, BindingRef, BoundDraft, BoundIntentResult, BoundTextResult} from '../contracts/clarification.js';
+import type {AnswerFieldEvidence, AnswerForm, BindingRef, BoundDraft, BoundIntentResult, BoundTextResult} from '../contracts/clarification.js';
 import type {EffectiveIntentSnapshot, JsonValue} from '../contracts/public.js';
 import {IntentError, violation} from '../contracts/errors.js';
 import {decodeJson, equalJson} from '../internal/json.js';
@@ -7,7 +7,8 @@ import {sourceValue} from '../internal/source.js';
 import {fieldReceipt, finishReceipts, outputIndex, receipt} from './answer-results.js';
 import {fieldIdentity, fieldPath, targetPointer, type AcceptedAnswer, type PreparedAnswers} from './bindings.js';
 
-type Link = {field?: AnswerFieldEvidence; interpreted?: true; optionId?: string; observationValue?: JsonValue};
+type ChoiceOption = Extract<AnswerForm, {kind: 'choice'}>['options'][number];
+type Link = {field?: AnswerFieldEvidence; interpreted?: true; option?: ChoiceOption; observationValue?: JsonValue};
 const sameBinding = (a: BindingRef, b: BindingRef) => a.scopeRef === b.scopeRef && a.ref === b.ref && a.revision === b.revision;
 
 export function linkAnswers(draft: BoundDraft, prepared: PreparedAnswers, materials: Record<string, unknown>,
@@ -60,8 +61,7 @@ export function linkAnswers(draft: BoundDraft, prepared: PreparedAnswers, materi
       claim.interpretation.sources.forEach((ref, j) => sourceValue(ref, materials, where + '/sources/' + j));
       const {optionId} = claim.interpretation, form = answer.binding.answerForm;
       if (form.kind === 'choice') {
-        if (optionId === undefined || !form.options.some(option => option.id === optionId)) violation(where + '/optionId', 'REFERENCE_NOT_FOUND');
-        link.optionId = optionId!;
+        link.option = form.options.find(option => option.id === optionId) ?? violation(where + '/optionId', 'REFERENCE_NOT_FOUND');
       } else if (optionId !== undefined) violation(where + '/optionId', 'SEMANTIC_INVARIANT');
       link.interpreted = true;
     } else if (answer.response.kind === 'input') violation(path + '/interpretation', 'MISSING_REQUIRED');
@@ -74,13 +74,18 @@ export function linkAnswers(draft: BoundDraft, prepared: PreparedAnswers, materi
       const prior = location.intentId === null ? undefined : prepared.baseline?.nodePaths.get(location.intentId);
       if (location.container === 'facts' ? field.ownerKey !== null || draft.nodes.length > 0
         : !prior || owner?.priorRef?.root !== 'baseline' || '/baseline' + owner.priorRef.pointer !== prior) violation(where + '/ownerKey', 'FIELD_OWNERSHIP');
-      if (selected(field)) {
-        const observation = observations.get(JSON.stringify([field.container, field.ownerKey, field.field]));
-        if (answer.value !== undefined) link.field = {...field, answerRef: answer.answerRef, value: answer.value};
-        if (link.interpreted && observation?.obs.presence === 'known' && observation.obs.sources.some(ref => ref.root === 'input')) {
-          link.observationValue = observedValue(observation.index, observation.obs.valueJson);
-        }
+      const observation = observations.get(JSON.stringify([field.container, field.ownerKey, field.field]));
+      if (link.option && observation && (observation.obs.withdrawn || ['absent', 'not_applicable'].includes(observation.obs.presence))) {
+        violation('/observations/' + observation.index, 'SEMANTIC_INVARIANT');
       }
+      if (link.interpreted && observation?.obs.presence === 'known') {
+        const observed = resolve(observedValue(observation.index, observation.obs.valueJson), location.path.slice(fieldPath(location.field).length));
+        if (link.option && (link.option.value === undefined || !observed.found || !equalJson(link.option.value, observed.value))) {
+          violation('/observations/' + observation.index + '/valueJson', 'SEMANTIC_INVARIANT');
+        }
+        if (selected(field) && observed.found && observation.obs.sources.some(ref => ref.root === 'input')) link.observationValue = observed.value as JsonValue;
+      }
+      if (selected(field) && answer.value !== undefined) link.field = {...field, answerRef: answer.answerRef, value: answer.value};
     } else if (claim.field || target.kind === 'field') violation(path + '/field', 'FIELD_OWNERSHIP');
     links.set(answer, link);
   }
@@ -93,18 +98,12 @@ export function textResult(result: BoundIntentResult, prepared: PreparedAnswers,
   const receipts = prepared.answers.map(answer => {
     const link = links.get(answer), target = answer.binding.target;
     if (!link) return receipt(answer);
-    const option = link.optionId;
-    const form = answer.binding.answerForm;
+    const option = link.option?.id;
     const selected = option === undefined ? answer : {...answer, selectedOptionId: option};
     if (target.kind === 'field') {
       if (link.field) return fieldReceipt(output, index, selected, link.field.value);
       if (!link.interpreted || link.observationValue === undefined) return receipt(selected);
-      const location = target.location;
-      const suffix = location.path.slice(fieldPath(location.field).length);
-      const observed = resolve(link.observationValue, suffix);
-      const value = form.kind === 'choice' ? form.options.find(item => item.id === option)?.value : observed.value as JsonValue | undefined;
-      return !observed.found || value === undefined || !equalJson(value, observed.value) ? receipt(selected)
-        : fieldReceipt(output, index, selected, value, true);
+      return fieldReceipt(output, index, selected, link.observationValue, true);
     }
     if (!link.interpreted) return receipt(selected);
     const pointer = targetPointer(index, target);

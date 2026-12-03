@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import {Intent, IntentError, type IntentConfig, type IntentParseRequest, type ModelRequest} from '../src/index.js';
 import {intentAccess} from '../src/core/access.js';
 import {ContractValidator} from '../src/internal/contracts.js';
-import {BASELINE_SCHEMA, CANDIDATE_SCHEMA, INTENT_RESULT_SCHEMA} from '../src/contracts/generated.js';
-import {CLARIFICATION_CANDIDATE_SCHEMA, CLARIFICATION_RESULT_SCHEMA} from '../src/contracts/clarification-schema.js';
-import type {BindingRef, BoundIntentIssue, ClarificationDraft, ClarificationIssueDraft, VerifiedBinding} from '../src/contracts/clarification.js';
+import {BASELINE_SCHEMA} from '../src/contracts/generated.js';
+import {BOUND_CANDIDATE_SCHEMA, BOUND_TEXT_RESULT_SCHEMA} from '../src/contracts/clarification-schema.js';
+import type {Binding, BindingRef, BoundIntentIssue, ClarificationDraft, ClarificationIssueDraft} from '../src/contracts/clarification.js';
 import {draft, observation, retain, src} from './helpers.js';
 import type {JsonObject} from '../src/index.js';
 
@@ -13,6 +13,7 @@ type Claim = NonNullable<ClarificationIssueDraft['clarification']>;
 const input = 'Use the terms and details provided in this request';
 const contextRoot = {root: 'context', pointer: ''} as const;
 const tuple: BindingRef = {scopeRef: 'request/42', ref: 'question-7', revision: 2};
+const openBinding = {ref: tuple.ref, revision: tuple.revision, answerForm: {kind: 'open'}, origin: 'declared', state: 'pending'} as const;
 const proposed = (label = 'Arrival date', owner: 'intent' | 'root' = 'intent'): Claim['target'] => ({kind: 'proposedValue', owner: {kind: owner}, label});
 const candidate = (...issues: ClarificationIssueDraft[]): ClarificationDraft => ({...draft(), issues});
 const choice = (key: string, description: string) => ({key, description, intentKey: null, sources: [src]});
@@ -35,9 +36,11 @@ function model(value: () => unknown, inspect?: (request: ModelRequest) => void):
   return {id: 'clarification-fixture', async generate(request) {inspect?.(request); return {outcome: 'complete', text: JSON.stringify(value())};}};
 }
 
-async function run(value: unknown, config: IntentConfig = {}, request: IntentParseRequest = {input}, bindings: readonly VerifiedBinding[] = []) {
+async function run(value: unknown, config: IntentConfig = {}, request: IntentParseRequest = {input}, bindings: Binding[] = []) {
   const intent = new Intent({...config, executor: model(() => value)!});
-  try {return await intentAccess.get(intent)!.parseClarification(request, bindings);} finally {await intent.dispose();}
+  try {
+    return await intentAccess.get(intent)!.parseBound({...request, ...(bindings.length ? {clarification: {scopeRef: tuple.scopeRef, bindings, responses: []}} : {})});
+  } finally {await intent.dispose();}
 }
 
 const at = (path: string, rule?: string) => (error: unknown) => {
@@ -248,7 +251,7 @@ test('C06 and C08 choice membership is unique and structural duplication require
 
 test('C03 and C09 supplied uses current exact tuples and projects only the stored label', async () => {
   const target = {kind: 'supplied', label: 'Approved caller description'} as const;
-  const stored: VerifiedBinding = {binding: tuple, target, issue: {category: 'missing', code: 'INTENT_INFORMATION_MISSING'}, origin: 'declared', state: 'pending'};
+  const stored: Binding = {...openBinding, target, issue: {category: 'missing', code: 'INTENT_INFORMATION_MISSING'}};
   const q = issue('supplied', undefined, {ownerKey: null, clarification: {target: {kind: 'supplied'}, questionKey: 'answer', binding: tuple}});
   const value = candidate(q);
   const context = {binding: tuple, label: 'Untrusted copy', trusted: true, basis: 'formal'};
@@ -276,15 +279,18 @@ test('C09 ordinary Context carries no authority and known values must belong to 
   value.usedHistory = true; value.changes = [];
   const target = {kind: 'proposedValue', owner: {kind: 'intent', id: 'stored-intent'}, label: 'Arrival date'} as const;
   const request = {input, context: {owner: {id: 'stored-intent'}, binding: tuple, target, basis: 'declared', trusted: true}};
-  const record: VerifiedBinding = {binding: tuple, target, issue: {code: q.code, category: 'missing'}, origin: 'declared', state: 'pending'};
+  const record: Binding = {...openBinding, target, issue: {code: q.code, category: 'missing'}};
   assert.equal((await run(value, {}, request)).issues[0]!.clarification!.basis, 'proposed');
   q.clarification!.binding = tuple;
   assert.equal((await run(value, {}, request, [record])).issues[0]!.clarification!.basis, 'declared');
   assert.equal((await run(value, {}, request, [{...record, origin: 'issued'}])).issues[0]!.clarification!.basis, 'proposed');
-  const rejectKnown = async (knownValue: VerifiedBinding['knownValue']) => assert.rejects(run(value, {}, request, [{...record, knownValue: knownValue!}]), at('/issues/0/clarification/binding', 'SEMANTIC_INVARIANT'));
-  await rejectKnown({target: {...target, owner: {kind: 'intent', id: 'other-owner'}}, value: 13});
-  await rejectKnown({target, value: 13});
-  await rejectKnown({target, value: null});
+  const rejectKnown = (arrival: number | null, pointer: string, path: string) => {
+    const context = {...request.context, owner: {...request.context.owner, inputs: {arrival}}, other: {id: 'other-owner', inputs: {arrival: 13}}};
+    return assert.rejects(run(value, {}, {input, context}, [{...record, knownValueRef: {root: 'context', pointer}}]), {code: 'INPUT_INVALID', details: {path}});
+  };
+  await rejectKnown(13, '/other/inputs/arrival', '/clarification/bindings/0/knownValueRef/pointer');
+  await rejectKnown(13, '/owner/inputs/arrival', '/clarification/bindings/0/knownValueRef');
+  await rejectKnown(null, '/owner/inputs/arrival', '/clarification/bindings/0/knownValueRef');
 });
 
 test('C09 formal supersedes declared on the exact field, while contradiction supersedes both', async () => {
@@ -294,14 +300,14 @@ test('C09 formal supersedes declared on the exact field, while contradiction sup
   const target = {kind: 'field', location: {container: 'inputs', field: 'amount', intentId: 'current-owner', path: '/amount'}} as const;
   const request = {...fieldRequest, context: {owner: {id: 'current-owner'}}};
   value.issues[0]!.clarification!.binding = tuple;
-  const binding: VerifiedBinding = {binding: tuple, target, issue: {code: 'FIELD_REQUIRED_MISSING', category: 'data'}, origin: 'declared', state: 'pending'};
+  const binding: Binding = {...openBinding, target, issue: {code: 'FIELD_REQUIRED_MISSING', category: 'data'}};
   assert.equal((await run(value, {schema}, request, [binding])).issues[0]!.clarification!.basis, 'formal');
   const semantic = {...schema, properties: {amount: {type: 'number' as const, description: 'Use the contractually agreed number.'}}};
   const withoutProof = await run(value, {schema: semantic}, request, [binding]);
   assert.equal(withoutProof.issues.find(q => q.clarification)!.clarification!.basis, 'declared');
-  await assert.rejects(run(value, {schema}, request, [{...binding, knownValue: {target, value: 13}}]), at('/issues/0/clarification/binding'));
-  const otherField = {...target, location: {...target.location, field: 'other', path: '/other'}};
-  await assert.rejects(run(value, {schema}, request, [{...binding, knownValue: {target: otherField, value: 13}}]), at('/issues/0/clarification/binding'));
+  const known = {...request, context: {owner: {...request.context.owner, inputs: {amount: 13, other: 13}}}};
+  await assert.rejects(run(value, {schema}, known, [{...binding, knownValueRef: {root: 'context', pointer: '/owner/inputs/amount'}}]), {code: 'INPUT_INVALID', details: {path: '/clarification/bindings/0/knownValueRef'}});
+  await assert.rejects(run(value, {schema}, known, [{...binding, knownValueRef: {root: 'context', pointer: '/owner/inputs/other'}}]), {code: 'INPUT_INVALID', details: {path: '/clarification/bindings/0/knownValueRef/pointer'}});
 });
 
 test('private candidates reject authority, final indices, output IDs and malformed binding coordinates', async () => {
@@ -318,11 +324,11 @@ test('private candidates reject authority, final indices, output IDs and malform
 test('B1 uses existing request, candidate, field validation and output limits', async () => {
   const value = candidate(issue('claim', proposed('x'.repeat(4000))));
   await assert.rejects(run(value, {limits: {maxOutputBytes: 3000}}), {code: 'RESOURCE_LIMIT', stage: 'validation'});
-  const stored: VerifiedBinding = {binding: tuple, target: {kind: 'supplied', label: 'x'.repeat(4000)}, origin: 'declared', state: 'pending', issue: {code: 'MISSING_VALUE', category: 'missing'}};
+  const stored: Binding = {...openBinding, target: {kind: 'supplied', label: 'x'.repeat(4000)}, issue: {code: 'MISSING_VALUE', category: 'missing'}};
   let calls = 0;
   const intent = new Intent({limits: {maxRequestBytes: 3000}, executor: model(() => value, () => calls++)!});
   try {
-    await assert.rejects(intentAccess.get(intent)!.parseClarification({input}, [stored]), {code: 'RESOURCE_LIMIT', stage: 'input'});
+    await assert.rejects(intentAccess.get(intent)!.parseBound({input, clarification: {scopeRef: tuple.scopeRef, bindings: [stored], responses: []}}), {code: 'RESOURCE_LIMIT', stage: 'input'});
     assert.equal(calls, 0);
   } finally {await intent.dispose();}
   const q = issue('large-label', undefined, {ownerKey: null, code: stored.issue.code,
@@ -330,45 +336,40 @@ test('B1 uses existing request, candidate, field validation and output limits', 
   await assert.rejects(run(candidate(q), {limits: {maxOutputBytes: 3000}}, {input}, [stored]), {code: 'RESOURCE_LIMIT', stage: 'output'});
 });
 
-test('legacy default negotiation, flags, strict consumers, baseline, SourceRef and Change retain their contracts', async () => {
-  const legacy = draft();
-  const generic = issue('generic');
-  legacy.issues = [{...generic, questions: generic.questions.map(({key: _key, ...q}) => q)}];
-  legacy.observations = [observation('amount', 13)];
+test('current unbound text preserves field extraction, output flags, baseline identity and real Change sources', async () => {
+  const generic = candidate(issue('generic'));
+  generic.observations = [observation('amount', 13)];
   const bound = candidate(issue('bound', proposed()));
   const contract = new ContractValidator();
-  let payload: unknown = legacy, calls = 0;
+  let payload: unknown = generic, calls = 0;
   const intent = new Intent({schema, executor: model(() => payload, request => {
-    if (calls++ === 1) {
-      assert.deepEqual(request.outputSchema, CLARIFICATION_CANDIDATE_SCHEMA);
-      assert(!Object.hasOwn(request.input, 'clarificationBindings'));
-    } else assert.deepEqual(request.outputSchema, CANDIDATE_SCHEMA);
+    calls++;
+    assert.deepEqual(request.outputSchema, BOUND_CANDIDATE_SCHEMA);
+    assert(!Object.hasOwn(request.input.request as object, 'clarification'));
   })!});
+  const parse = intentAccess.get(intent)!.parseBound;
   try {
-    const first = await intent.parse(fieldRequest);
-    assert.equal(first.schemaVersion, '2.0-draft.6');
-    assert(contract.valid(INTENT_RESULT_SCHEMA, first));
+    const first = await parse(fieldRequest);
+    assert(contract.valid(BOUND_TEXT_RESULT_SCHEMA, first));
     assert(contract.valid(BASELINE_SCHEMA, first.effective));
     assert.equal(first.effective.intents[0]!.inputs.amount, 13);
     for (const key of ['suggestions', 'evidence', 'diagnostics', 'clarification']) assert(!Object.hasOwn(first, key));
     assert(!Object.hasOwn(first.issues[0]!, 'clarification'));
     assert.deepEqual(first.turn.changes[0]!.sourceRefs, [src]);
     payload = bound;
-    const result = await intentAccess.get(intent)!.parseClarification({input}, []);
-    assert(contract.valid(CLARIFICATION_RESULT_SCHEMA, result));
-    assert(!contract.valid(INTENT_RESULT_SCHEMA, result));
+    const result = await parse({input});
+    assert(contract.valid(BOUND_TEXT_RESULT_SCHEMA, result));
     assert(contract.valid(BASELINE_SCHEMA, result.effective));
     assert.equal(result.issues[0]!.clarification!.basis, 'proposed');
     assert.equal(result.diagnostics, undefined);
-    await assert.rejects(intent.parse({input}), {code: 'MODEL_OUTPUT_INVALID'});
-    await assert.rejects(intent.parse({...fieldRequest, clarificationBindings: []} as IntentParseRequest), {code: 'INPUT_INVALID'});
-    assert.equal(calls, 3);
+    await assert.rejects(parse({...fieldRequest, clarificationBindings: []} as IntentParseRequest), {code: 'INPUT_INVALID'});
+    assert.equal(calls, 2);
     payload = retain(draft());
-    const next = await intent.parse({...fieldRequest, baseline: result.effective, output: {diagnostics: true}});
+    const next = await parse({...fieldRequest, baseline: result.effective, output: {diagnostics: true}});
     assert.equal(next.effective.intents[0]!.id, result.effective.intents[0]!.id);
     assert.equal(next.diagnostics!.modelCallCount, 1);
     (payload as ClarificationDraft).changes[0]!.sources = [contextRoot];
-    await assert.rejects(intent.parse({...fieldRequest, baseline: result.effective, context: {amount: 13}}), at('/changes/0/sources', 'SOURCE_INVALID'));
+    await assert.rejects(parse({...fieldRequest, baseline: result.effective, context: {amount: 13}}), at('/changes/0/sources', 'SOURCE_INVALID'));
   } finally {contract.close(); await intent.dispose();}
 });
 
@@ -481,12 +482,6 @@ test('B1-R01 a diagnostic without an explicit field clarification keeps its orig
   const internal = await run(value, config, request);
   assert.equal(internal.issues.find(q => q.path === '/delivery/ghost')?.code, 'FIELD_REQUIRED_MISSING');
   assert.deepEqual(formalOnly(internal.issues), []);
-  const legacy = {...value, issues: [{...claim, questions: claim.questions.map(({key: _key, ...question}) => question)}]};
-  const intent = new Intent({...config, executor: model(() => legacy)!});
-  try {
-    const result = await intent.parse(request);
-    assert.deepEqual(result.issues, internal.issues.map(({intentId: _id, ...issue}) => ({...issue, intentId: result.effective.intents[0]!.id})));
-  } finally {await intent.dispose();}
 });
 
 test('B1-R01 coordinate work reuses the existing validation budget per distinct path', async () => {
@@ -565,7 +560,7 @@ test('B1-R01-R2 known-name validation shares the worker budget and reuses a reso
     {code: 'RESOURCE_LIMIT', stage: 'validation', details: {limit: 'maxValidationChecks', allowed: 1, observed: 2, unit: 'calls'}});
 });
 
-test('B1-R01-R2 known-name exclusions do not reclassify ordinary or legacy diagnostics', async () => {
+test('B1-R01-R2 known-name exclusions leave ordinary diagnostics intact', async () => {
   const path = '/delivery/ghost';
   const {value, claim, config, request} = deliveryCoordinate({type: 'object', ...described,
     propertyNames: {pattern: '^city$'}}, path);
@@ -573,13 +568,6 @@ test('B1-R01-R2 known-name exclusions do not reclassify ordinary or legacy diagn
   const internal = await run(value, config, request);
   assert(internal.issues.some(issue => issue.path === path));
   assert.deepEqual(formalOnly(internal.issues), []);
-  const legacy = {...value, issues: [{...claim, questions: claim.questions.map(({key: _key, ...question}) => question)}]};
-  const intent = new Intent({...config, executor: model(() => legacy)!});
-  try {
-    const result = await intent.parse(request);
-    assert(result.issues.some(issue => issue.path === path));
-    assert.deepEqual(formalOnly(result.issues), []);
-  } finally {await intent.dispose();}
 });
 
 const arrayPieces = {properties: {pieces: {type: 'array'}}};

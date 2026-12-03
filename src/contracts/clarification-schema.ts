@@ -1,7 +1,7 @@
 import {CANDIDATE_SCHEMA, INTENT_RESULT_SCHEMA} from './generated.js';
 
-// Private B1 projections of the shared recognition shapes. The transport
-// discriminator, published schema generation and wire versions belong to B3.
+// Private current-contract schemas. B3 publishes them through the shared
+// schema generation and transport entry points.
 
 const text = {type: 'string', pattern: '\\S'};
 const string = {type: 'string'};
@@ -31,17 +31,14 @@ const draftTarget = variants({
 });
 const issueDraft = CANDIDATE_SCHEMA.properties.issues.items;
 const questionDraft = issueDraft.properties.questions.items;
-export const CLARIFICATION_CANDIDATE_SCHEMA = {
-  ...CANDIDATE_SCHEMA,
-  properties: {...CANDIDATE_SCHEMA.properties, issues: {...CANDIDATE_SCHEMA.properties.issues, items: {
-    ...issueDraft, properties: {...issueDraft.properties,
-      questions: {...issueDraft.properties.questions, items: {
-        ...questionDraft, properties: {...questionDraft.properties, key: text}, required: [...questionDraft.required, 'key'],
-      }},
-      clarification: {...strict({target: draftTarget, binding, questionKey: text}, ['binding']), ...requireSuppliedBinding},
-    },
-  }}},
-};
+const boundIssues = {...CANDIDATE_SCHEMA.properties.issues, items: {
+  ...issueDraft, properties: {...issueDraft.properties,
+    questions: {...issueDraft.properties.questions, items: {
+      ...questionDraft, properties: {...questionDraft.properties, key: text}, required: [...questionDraft.required, 'key'],
+    }},
+    clarification: {...strict({target: draftTarget, binding, questionKey: text}, ['binding']), ...requireSuppliedBinding},
+  },
+}};
 
 const resultTarget = variants({
   field: {location: strict({container: {enum: ['facts', 'inputs', 'extensions']}, intentId: {anyOf: [string, {type: 'null'}]}, field: string, path: string})},
@@ -51,14 +48,11 @@ const resultTarget = variants({
 const basis = {enum: ['formal', 'declared', 'proposed']};
 const questionIndex = integer(0);
 const resultIssue = INTENT_RESULT_SCHEMA.properties.issues.items;
-export const CLARIFICATION_RESULT_SCHEMA = {
-  ...INTENT_RESULT_SCHEMA,
-  properties: {...INTENT_RESULT_SCHEMA.properties, issues: {...INTENT_RESULT_SCHEMA.properties.issues, items: {
-    ...resultIssue, properties: {...resultIssue.properties, clarification: {
-      ...strict({target: resultTarget, basis, questionIndex, binding}, ['binding']), ...requireSuppliedBinding,
-    }},
-  }}},
-};
+const boundResultIssues = {...INTENT_RESULT_SCHEMA.properties.issues, items: {
+  ...resultIssue, properties: {...resultIssue.properties, clarification: {
+    ...strict({target: resultTarget, basis, questionIndex, binding}, ['binding']), ...requireSuppliedBinding,
+  }},
+}};
 
 const answerRef = strict({kind: literal('answer'), ...binding.properties});
 const address = {container: {enum: ['inputs', 'facts', 'extensions']}, field: string};
@@ -66,8 +60,8 @@ const answerDraft = strict({answerRef,
   field: strict({ownerKey: {anyOf: [string, {type: 'null'}]}, ...address}),
   interpretation: strict({explanation: text, sources: {...issueDraft.properties.sources, minItems: 1}, optionId: atom}, ['optionId']),
 }, ['field', 'interpretation']);
-export const BOUND_CANDIDATE_SCHEMA = {...CLARIFICATION_CANDIDATE_SCHEMA, properties: {
-  ...CLARIFICATION_CANDIDATE_SCHEMA.properties, answers: {type: 'array', items: answerDraft},
+export const BOUND_CANDIDATE_SCHEMA = {...CANDIDATE_SCHEMA, properties: {
+  ...CANDIDATE_SCHEMA.properties, issues: boundIssues, answers: {type: 'array', items: answerDraft},
 }};
 
 const turn = INTENT_RESULT_SCHEMA.properties.turn;
@@ -76,8 +70,8 @@ const results = {type: 'array', items: strict({answerRef,
   fieldEffect: strict({fieldResultPointer: string, valuePointer: string}),
 }, ['selectedOptionId', 'fieldEffect'])};
 const textTurn = {...turn, properties: {...turn.properties, clarificationResults: results}, required: [...turn.required, 'clarificationResults']};
-export const BOUND_TEXT_RESULT_SCHEMA = {...CLARIFICATION_RESULT_SCHEMA,
-  properties: {...CLARIFICATION_RESULT_SCHEMA.properties, turn: textTurn},
+export const BOUND_TEXT_RESULT_SCHEMA = {...INTENT_RESULT_SCHEMA,
+  properties: {...INTENT_RESULT_SCHEMA.properties, issues: boundResultIssues, turn: textTurn},
 };
 const {input: _input, ...localProperties} = BOUND_TEXT_RESULT_SCHEMA.properties;
 const {normalizedInput: _normalized, ...localTurn} = textTurn.properties;

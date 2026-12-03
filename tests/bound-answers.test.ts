@@ -100,7 +100,7 @@ test('B2 preflight catches identity, write and request errors before executor di
   assert.equal(f.calls(), 0);
 });
 
-test('B2 local field write checks real value, report and old baseline round trip', async t => {
+test('B2 local field write checks real value, report and round trip through current text recognition', async t => {
   let candidate = current([], true);
   const f = setup({schema: schema({delivery: {type: 'object', properties: {city: string}}, keep: number})}, () => candidate);
   t.after(() => f.sdk.dispose());
@@ -117,13 +117,11 @@ test('B2 local field write checks real value, report and old baseline round trip
   assert.equal(r.turn.kind, 'answer');
   assert.deepEqual(r.effective.intents[0]?.inputs, {keep: 6, delivery: {city: 'Paris'}});
   effect(r, 'delivery', {city: 'Paris'}, '/effective/intents/0/inputs/delivery');
-  assert.equal(r.effective.schemaVersion, '2.0-draft.6');
   candidate = current([], true);
-  delete candidate.answers;
-  const legacy = await f.sdk.parse({input: 'Confirm the delivery', baseline: r.effective, fields: 'all'});
+  const next = await f.parse({input: 'Confirm the delivery', baseline: r.effective, fields: 'all'});
   assert.equal(f.calls(), 1);
-  assert.deepEqual(legacy.effective.intents[0]?.inputs, r.effective.intents[0]?.inputs);
-  assert.equal(Object.hasOwn(legacy.turn, 'clarificationResults'), false);
+  assert.deepEqual(next.effective.intents[0]?.inputs, r.effective.intents[0]?.inputs);
+  assert.deepEqual(next.turn.clarificationResults, []);
 });
 
 test('B2 atomically applies valid VIP answer and proven invalidation, preserving unrelated old prose field', async t => {
@@ -483,6 +481,158 @@ test('B2 coordinate preflight and text field proof share one validation budget',
     else assert.deepEqual((await f.parse(request)).turn.facts, {delivery: {city: 'Paris'}});
     assert.equal(f.calls(), 1);
   }
+});
+
+test('B2-R1 R01 invalidates a retained field governed only by conditional branches', async t => {
+  const f = setup({schema: schema({isVip: boolean}, {
+    if: {properties: {isVip: {const: true}}, required: ['isVip']},
+    then: {properties: {discount: {maximum: 20}}}, else: {properties: {discount: {maximum: 10}}},
+  })});
+  t.after(() => f.sdk.dispose());
+  const baseline = snapshot(existing('owner', {isVip: true, discount: 15, unrelated: 9}));
+  const r = await f.parse({baseline, fields: ['isVip'], clarification: withAnswers([field('isVip')], value('isVip', false))});
+  assert.deepEqual(baseline.intents[0]?.inputs, {isVip: true, discount: 15, unrelated: 9});
+  assert.deepEqual(r.effective.intents[0]?.inputs, {isVip: false, unrelated: 9});
+  assert.equal(r.fieldResults.find(item => item.field === 'discount')?.status, 'invalidated');
+  assert.ok(r.issues.some(item => item.field === 'discount' && item.code === 'FIELD_INVALIDATED'));
+  effect(r, 'isVip', false, '/effective/intents/0/inputs/isVip');
+  assert.equal(f.calls(), 0);
+});
+
+test('B2-R1 R01 follows inherited presence reads through a schema reference without granting direct writes', async t => {
+  const f = setup({schema: schema({switch: boolean, independent: number}, {
+    definitions: {gate: {if: {properties: {switch: {const: true}}, required: ['switch']}, then: {properties: {gate: {const: false}}}}},
+    allOf: [{$ref: '#/definitions/gate'}, {if: {not: {required: ['gate']}}, then: {properties: {discount: {maximum: 10}}}}],
+  })});
+  t.after(() => f.sdk.dispose());
+  const baseline = snapshot(existing('owner', {switch: false, gate: true, discount: 15, independent: 1}));
+  const bindings = [field('switch'), field('discount'), field('independent')];
+  const run = (...responses: Response[]) => f.parse({baseline, fields: 'all', clarification: withAnswers(bindings, ...responses)});
+  const changed = await run(value('switch', true));
+  assert.deepEqual(changed.effective.intents[0]?.inputs, {switch: true, independent: 1});
+  assert.deepEqual(changed.fieldResults.filter(item => item.status === 'invalidated').map(item => item.field), ['discount', 'gate']);
+  const rollback = await run(value('switch', true), value('discount', 2), value('independent', 3));
+  assert.deepEqual(rollback.effective.intents[0]?.inputs, {switch: false, gate: true, discount: 15, independent: 3});
+  assert.equal(answersOf(rollback).switch?.status, 'unresolved');
+  assert.equal(answersOf(rollback).discount?.status, 'unresolved');
+  effect(rollback, 'independent', 3, '/effective/intents/0/inputs/independent');
+  assert.equal(f.calls(), 0);
+});
+
+test('B2-R1 R01 keeps the group intact for a closed conditional rule with dynamic presence', async t => {
+  const f = setup({schema: schema({switch: boolean}, {
+    if: {properties: {switch: {const: true}}, required: ['switch']},
+    then: {properties: {switch: boolean}, additionalProperties: false},
+  })});
+  t.after(() => f.sdk.dispose());
+  const baseline = snapshot(existing('owner', {switch: false, inherited: 15}));
+  const r = await f.parse({baseline, fields: 'all', clarification: withAnswers([field('switch')], value('switch', true))});
+  assert.deepEqual(r.effective.intents[0]?.inputs, {switch: false, inherited: 15});
+  assert.equal(answersOf(r).switch?.status, 'unresolved');
+  assert.ok(r.fieldResults.every(report => report.status !== 'invalidated' && report.status !== 'present'));
+  assert.equal(f.calls(), 0);
+});
+
+test('B2-R1 R01 a fixed closed root needs no proof of unrelated declared siblings', async t => {
+  const properties: JsonObject = {count: number, ...Object.fromEntries(Array.from({length: 9}, (_, i) => ['optional' + i, number]))};
+  const f = setup({schema: schema(properties, {additionalProperties: false}), limits: {maxValidationChecks: 16}});
+  t.after(() => f.sdk.dispose());
+  const baseline = snapshot(existing('owner', {count: 1}));
+  const r = await f.parse({baseline, fields: ['count'], clarification: withAnswers([field('count')], value('count', 2))});
+  assert.deepEqual(r.effective.intents[0]?.inputs, {count: 2});
+  effect(r, 'count', 2, '/effective/intents/0/inputs/count');
+  assert.equal(f.calls(), 0);
+});
+
+test('B2-R1 R02 rejects text observations which contradict a frozen choice before projection', async t => {
+  const retention = field('retentionMonths');
+  retention.answerForm = {kind: 'choice', options: [{id: 'thirteen', description: 'Thirteen', value: 13}, {id: 'twenty-four', description: 'Twenty-four', value: 24}]};
+  const association: AnswerDraft = {...link(retention.ref), interpretation: {explanation: 'The user chose thirteen.', sources: [src], optionId: 'thirteen'}};
+  const candidate = current([association], true);
+  const f = setup({schema: schema({retentionMonths: number})}, () => candidate);
+  t.after(() => f.sdk.dispose());
+  const baseline = snapshot(existing('owner', {retentionMonths: 6}));
+  const request = {input: 'Thirteen', baseline, fields: 'all', clarification: withAnswers([retention], input(retention.ref))};
+  candidate.observations = [observation(retention.ref, 13)];
+  const r = await f.parse(request);
+  assert.deepEqual(r.effective.intents[0]?.inputs, {retentionMonths: 13});
+  assert.equal(answersOf(r)[retention.ref]?.status, 'resolved');
+  assert.equal(answersOf(r)[retention.ref]?.selectedOptionId, 'thirteen');
+  assert.equal(f.calls(), 1);
+  candidate.observations = [observation(retention.ref, 14)];
+  await assert.rejects(f.parse(request), error('MODEL_OUTPUT_INVALID', '/observations/0/valueJson', 'SEMANTIC_INVARIANT'));
+  assert.equal(f.calls(), 2);
+  assert.deepEqual(baseline.intents[0]?.inputs, {retentionMonths: 6});
+});
+
+test('B2-R1 R02 distinguishes explicit null from no mapping at the exact observed path', async t => {
+  const b = field('delivery');
+  if (b.target.kind !== 'field') assert.fail('expected a field binding');
+  b.target.location.path = '/delivery/city';
+  b.answerForm = {kind: 'choice', options: [{id: 'none', description: 'No city', value: null}, {id: 'unknown', description: 'Unmapped'}]};
+  const association: AnswerDraft = {...link(b.ref), interpretation: {explanation: 'The user chose no city.', sources: [src], optionId: 'none'}};
+  const candidate = current([association], true);
+  const f = setup({schema: schema({delivery: {type: 'object', properties: {city: {type: ['string', 'null']}, other: number}}})}, () => candidate);
+  t.after(() => f.sdk.dispose());
+  const baseline = snapshot(existing('owner', {delivery: {city: 'Paris', other: 6}}));
+  const request = {input: 'Select no city and use 13 for the separate detail.', baseline, fields: 'all', clarification: withAnswers([b], input(b.ref))};
+  candidate.observations = [observation('delivery', {city: null, other: 13})];
+  const r = await f.parse(request);
+  assert.equal(answersOf(r).delivery?.status, 'resolved');
+  assert.equal(answersOf(r).delivery?.selectedOptionId, 'none');
+  assert.deepEqual(r.effective.intents[0]?.inputs, {delivery: {city: null, other: 13}});
+  association.interpretation!.optionId = 'unknown';
+  await assert.rejects(f.parse(request), error('MODEL_OUTPUT_INVALID', '/observations/0/valueJson', 'SEMANTIC_INVARIANT'));
+  candidate.observations = [];
+  const unresolved = await f.parse(request);
+  assert.equal(answersOf(unresolved).delivery?.status, 'unresolved');
+  assert.deepEqual(unresolved.effective.intents[0]?.inputs, baseline.intents[0]?.inputs);
+  assert.equal(f.calls(), 3);
+});
+
+test('B2-R1 R03 merges equivalent frozen field questions and rejects conflicting repeats', async t => {
+  const b = field('count', null);
+  b.issue.code = 'FIELD_REQUIRED_MISSING';
+  b.answerForm = {kind: 'choice', options: [{id: 'one', description: 'One', value: 1}]};
+  const first: BoundDraft['issues'][number] = {key: 'first', ownerKey: null, code: b.issue.code, category: 'data', message: 'Choose count',
+    fieldTarget: {container: 'facts', field: 'count', path: '/count'}, sources: [src], candidates: [{key: 'one', description: 'One', intentKey: null, sources: [src]}],
+    questions: [{key: 'pick', question: 'Which count?', optionKeys: ['one']}], clarification: {target: {kind: 'field'}, questionKey: 'pick', binding: {scopeRef, ref: b.ref, revision: 1}}};
+  const candidate = current(); candidate.issues = [first];
+  const f = setup({schema: schema({count: number}, {required: ['count']})}, () => candidate);
+  t.after(() => f.sdk.dispose());
+  const request = {input: 'Choose a count', fields: 'all', clarification: withAnswers([b])};
+  const single = await f.parse(request);
+  assert.equal(single.issues[0]?.clarification?.basis, 'formal');
+  const second = {...structuredClone(first), key: 'second'};
+  candidate.issues.push(second);
+  const duplicate = await f.parse(request);
+  assert.equal(duplicate.issues.length, 1);
+  assert.deepEqual(duplicate.issues[0]?.questions, [{question: 'Which count?', optionIds: ['one']}]);
+  assert.deepEqual(duplicate.issues[0]?.candidates?.map(option => option.id), ['one']);
+  assert.deepEqual(duplicate.issues[0]?.sourceRefs, [src]);
+  assert.equal(duplicate.issues[0]?.clarification?.questionIndex, 0);
+  second.questions.push({key: 'explain', question: 'What does this option mean?', optionKeys: ['one']});
+  const withExplanation = (await f.parse(request)).issues[0]!;
+  assert.equal(withExplanation.questions?.length, 2);
+  assert.equal(withExplanation.questions?.[0]?.optionIds?.[0], 'one');
+  assert.notEqual(withExplanation.questions?.[1]?.optionIds?.[0], 'one');
+  assert.equal(withExplanation.candidates?.find(option => option.id === withExplanation.questions?.[1]?.optionIds?.[0])?.description, 'One');
+  second.questions[0]!.question = 'Which other count?';
+  await assert.rejects(f.parse(request), error('MODEL_OUTPUT_INVALID', '/issues/1/clarification/target', 'SEMANTIC_INVARIANT'));
+  assert.equal(f.calls(), 4);
+});
+
+test('B2-R1 R04 rejects material-gap bindings without dispatch and accepts real business choices', async t => {
+  const f = setup({}); t.after(() => f.sdk.dispose());
+  const b: Binding = {...supplied('preferred'), issue: {category: 'missing', code: 'CONTEXT_INCOMPLETE'}, answerForm: {kind: 'choice', options: [{id: 'yes', description: 'Yes'}]}};
+  const run = () => f.parse({clarification: withAnswers([b], choose(b.ref, 'yes'))});
+  for (const code of ['CONTEXT_INCOMPLETE', 'PROCESSING_INCOMPLETE', 'MODEL_TIMEOUT', 'FIELD_VALIDATION_UNDETERMINED', 'FIELD_DEPENDENCY_MISSING', 'FIELD_APPLICABILITY_UNKNOWN']) {
+    b.issue.code = code;
+    await assert.rejects(run(), error('INPUT_INVALID', '/clarification/bindings/0/issue/code'));
+  }
+  b.issue.code = 'INTENT_INFORMATION_MISSING';
+  assert.equal(answersOf(await run())[b.ref]?.status, 'resolved');
+  assert.equal(f.calls(), 0);
 });
 
 test('B2 deadline covers actual local Worker work and rejects the whole result', async t => {

@@ -144,6 +144,7 @@ export class Definition {
       return node;
     };
     const footprints = new WeakMap<object, ReadFootprint>();
+    const closesProperties = (key: string, value: unknown) => key === 'additionalProperties' && value === false || key === 'strictSchema' && value === true;
     const merge = (into: ReadFootprint, other: ReadFootprint): void => {
       for (const part of ['values', 'presence'] as const) {
         if (into[part] === null || other[part] === null) into[part] = null;
@@ -164,7 +165,7 @@ export class Definition {
         }
         else if (arrays.has(key) || ['if', 'then', 'else', 'not'].includes(key)) for (const child of arrays.has(key) ? value : [value]) merge(result, footprint(child));
         else if (['const', 'enum', 'patternProperties'].includes(key) || key === 'additionalProperties' && typeof value === 'object') {result.values = null; result.presence = null;}
-        else if (['propertyNames', 'minProperties', 'maxProperties'].includes(key)) result.presence = null;
+        else if (['propertyNames', 'minProperties', 'maxProperties'].includes(key) || closesProperties(key, value)) result.presence = null;
       }
       footprints.set(node, result); return result;
     };
@@ -192,7 +193,9 @@ export class Definition {
       if (Object.keys(shape).length) {
         const dynamic = ['additionalProperties', 'patternProperties', 'propertyNames', 'strictSchema', 'minProperties', 'maxProperties', 'enum', 'const'].some(k => k in shape);
         if (dynamic) shape.properties = Object.fromEntries(Object.keys(node.properties ?? {}).map(k => [k, true]));
-        const f = footprint(Object.fromEntries(Object.entries(shape).filter(([k]) => k !== 'properties')));
+        // An unconditional closure has a fixed allowed key set. Conditional
+        // closures above must instead account for keys whose legality can change.
+        const f = footprint(Object.fromEntries(Object.entries(shape).filter(([key, value]) => key !== 'properties' && !closesProperties(key, value))));
         atoms.push({schema: shape, reads: f.values, presence: f.presence, affected: dynamic ? null : new Set()});
       }
     };

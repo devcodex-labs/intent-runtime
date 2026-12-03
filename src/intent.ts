@@ -15,21 +15,20 @@ import { invariants } from './core/invariants.js';
 import type { CandidateDraft } from './model/candidate.js';
 import { intentAccess, type RecognitionLease } from './core/access.js';
 import { INSTRUCTIONS } from './model/instructions.js';
-import { BOUND_CANDIDATE_SCHEMA, BOUND_TEXT_RESULT_SCHEMA, CLARIFICATION_CANDIDATE_SCHEMA, CLARIFICATION_RESULT_SCHEMA, LOCAL_ANSWER_RESULT_SCHEMA } from './contracts/clarification-schema.js';
-import type { BoundDraft, BoundIntentResult, BoundParseRequest, BoundParseResult, VerifiedBinding } from './contracts/clarification.js';
+import { BOUND_CANDIDATE_SCHEMA, BOUND_TEXT_RESULT_SCHEMA, LOCAL_ANSWER_RESULT_SCHEMA } from './contracts/clarification-schema.js';
+import type { BoundDraft, BoundIntentResult, BoundParseRequest, BoundParseResult } from './contracts/clarification.js';
 import {prepareAnswers, type PreparedAnswers} from './core/bindings.js';
 import {linkAnswers, textResult} from './core/answer-links.js';
 import {localResult, localScopes, outputIndex} from './core/answer-results.js';
 
-const CLARIFICATION_INSTRUCTIONS = INSTRUCTIONS + `
-Give each issue question a temporary key local to that issue. Leave clarification absent on explanatory or unbound questions. For a single concrete question, point to its local questionKey and target. A field target uses the issue's existing fieldTarget and ownerKey. Reference, facet and constraint targets must identify existing objects; proposedValue may name a real unresolved value for an intent, constraint or the request root. Use an empty optionKeys array for an open question. Cite real material in the issue's sources. Use a binding only if its exact tuple is available; a supplied target provides no label. Do not provide a basis, stable target identity, authorization or final question index.`;
-const ANSWER_INSTRUCTIONS = CLARIFICATION_INSTRUCTIONS + `
+const ANSWER_INSTRUCTIONS = INSTRUCTIONS + `
+Give each issue question a temporary key local to that issue. Leave clarification absent on explanatory or unbound questions. For a single concrete question, point to its local questionKey and target. A field target uses the issue's existing fieldTarget and ownerKey. Reference, facet and constraint targets must identify existing objects; proposedValue may name a real unresolved value for an intent, constraint or the request root. Use an empty optionKeys array for an open question. Cite real material in the issue's sources. Use a binding only if its exact tuple is available; a supplied target provides no label. Do not provide a basis, stable target identity, authorization or final question index.
 Use answers only to associate responses in request.clarification with this turn. An answerRef is the exact scopeRef, ref and revision with kind answer. For a field give the matching draft ownerKey, container and field. For a sufficient input response give an interpretation supported by current input sources, with the exact optionId for a choice. Omit the association when the input is insufficient. Do not associate a decline. Do not supply a structured answer value, receipt, pointer or status. An answerRef is never a source for a Change or other semantic object.`;
 
 export const DEFAULT_LIMITS: Readonly<IntentLimits> = Object.freeze({maxInputBytes: 65536, maxContextBytes: 1048576, maxBaselineBytes: 1048576, maxSchemaBytes: 262144, maxRequestBytes: 3145728, maxOutputBytes: 1048576, maxDepth: 64, maxConcurrentParses: 8, maxValidationChecks: 256});
 const OUTPUT = Object.freeze({suggestions: false, evidence: false, diagnostics: false, extensions: false});
 type Job = {controller: AbortController; logicalDone: boolean; physicalCount: number};
-type Frozen = {input: {request: Record<string, unknown>}; clarificationBindings?: readonly VerifiedBinding[];
+type Frozen = {input: {request: Record<string, unknown>};
   selected: string[]; flags: Required<IntentOutputOptions>; hasInput: boolean};
 type Lifetime = {
   signal: AbortSignal; alive(): void; closed(): boolean; close(): void; abort(error: IntentError): void;
@@ -97,15 +96,11 @@ export class Intent {
     intentAccess.set(this, {
       assertAvailable: executor => {if (this.disposed) fail('INSTANCE_DISPOSED'); if (executor && !this.executor) fail('EXECUTOR_NOT_CONFIGURED');},
       prepare: (request, options) => this.#prepare(request, options, false),
-      parseClarification: (request, bindings, options) => this.#recognize(request, options, bindings),
       parseBound: (request, options) => this.#parseBound(request, options),
     });
   }
   async parse(request: IntentParseRequest, options: IntentParseOptions = {}): Promise<IntentResult> {
-    return this.#recognize(request, options);
-  }
-  async #recognize(request: IntentParseRequest, options: IntentParseOptions = {}, bindings?: readonly VerifiedBinding[]): Promise<BoundIntentResult> {
-    return this.#dispatch(this.#prepare(request, options, true, bindings));
+    return this.#dispatch(this.#prepare(request, options, true));
   }
   async #dispatch<T extends BoundIntentResult>(lease: RecognitionLease<T>, preflight?: () => Promise<unknown>): Promise<T> {
     const work = lease.hold(async () => {
@@ -137,7 +132,7 @@ export class Intent {
     if (opt.signal !== undefined && !(opt.signal instanceof AbortSignal)) fail('INPUT_INVALID');
     return opt.signal as AbortSignal | undefined;
   }
-  #freeze(request: IntentParseRequest | BoundParseRequest, bindings?: readonly VerifiedBinding[], bound = false): Frozen {
+  #freeze(request: IntentParseRequest | BoundParseRequest, bound = false): Frozen {
     const raw = dataKeys(request, ['input', 'fields', 'context', 'baseline', 'referenceTime', 'output', ...(bound ? ['clarification'] : [])], 'INPUT_INVALID');
     const hasInput = !bound || Object.hasOwn(request, 'input');
     if (hasInput && (typeof raw.input !== 'string' || !raw.input.trim())) fail('INPUT_INVALID', 'input', '/input');
@@ -158,8 +153,8 @@ export class Intent {
     if (flags.extensions && !this.extension) fail('SCHEMA_NOT_CONFIGURED', 'input', '/extensionSchema');
     const combinedRequest: Record<string, unknown> = {...raw, fields: raw.fields ?? [], output: flags};
     const full = {...this.staticMaterials, request: combinedRequest};
-    const {clarificationBindings, ...input} = snapshot({...full, ...(bindings ? {clarificationBindings: bindings} : {})}, {maxBytes: this.limits.maxRequestBytes, maxDepth: this.limits.maxDepth, limit: 'maxRequestBytes', stage: 'input', path: '/materials'});
-    return {input, ...(clarificationBindings ? {clarificationBindings} : {}), selected, flags, hasInput};
+    const input = snapshot(full, {maxBytes: this.limits.maxRequestBytes, maxDepth: this.limits.maxDepth, limit: 'maxRequestBytes', stage: 'input', path: '/materials'});
+    return {input, selected, flags, hasInput};
   }
   #start(signal: AbortSignal | undefined): Lifetime {
     if (signal?.aborted) fail('REQUEST_ABORTED');
@@ -188,9 +183,9 @@ export class Intent {
     return {signal: job.controller.signal, alive, closed: () => job.logicalDone, close: cleanup,
       abort: error => {if (!job.logicalDone) job.controller.abort(error);}, hold, terminated, started, budget};
   }
-  #prepare(request: IntentParseRequest, options: IntentParseOptions = {}, executor = false, bindings?: readonly VerifiedBinding[]) {
+  #prepare(request: IntentParseRequest, options: IntentParseOptions = {}, executor = false) {
     const signal = this.#signal(options);
-    const frozen = this.#freeze(request, bindings);
+    const frozen = this.#freeze(request);
     if (executor && !this.executor) fail('EXECUTOR_NOT_CONFIGURED');
     return this.#recognition(frozen, this.#start(signal), executor);
   }
@@ -203,7 +198,7 @@ export class Intent {
   }
   async #parseBound(request: BoundParseRequest, options: IntentParseOptions = {}): Promise<BoundParseResult> {
     const signal = this.#signal(options);
-    const frozen = this.#freeze(request, undefined, true);
+    const frozen = this.#freeze(request, true);
     const life = this.#start(signal);
     try {
       const prepared = prepareAnswers(frozen.input.request, frozen.hasInput);
@@ -241,9 +236,9 @@ export class Intent {
   }
   #recognition(frozen: Frozen, life: Lifetime, executor: boolean, prepared?: PreparedAnswers): RecognitionLease<BoundIntentResult> {
     const {input, selected, flags} = frozen;
-    const clarificationBindings = prepared?.bindings ?? frozen.clarificationBindings;
-    const candidateSchema = prepared ? BOUND_CANDIDATE_SCHEMA : clarificationBindings ? CLARIFICATION_CANDIDATE_SCHEMA : CANDIDATE_SCHEMA;
-    const resultSchema = prepared ? BOUND_TEXT_RESULT_SCHEMA : clarificationBindings ? CLARIFICATION_RESULT_SCHEMA : INTENT_RESULT_SCHEMA;
+    const clarificationBindings = prepared?.bindings;
+    const candidateSchema = prepared ? BOUND_CANDIDATE_SCHEMA : CANDIDATE_SCHEMA;
+    const resultSchema = prepared ? BOUND_TEXT_RESULT_SCHEMA : INTENT_RESULT_SCHEMA;
     const {alive, hold, terminated, started, budget} = life;
     const validate = async (text: string): Promise<BoundIntentResult> => {
       alive();
@@ -271,7 +266,7 @@ export class Intent {
     };
     const accept = (text: string): Promise<BoundIntentResult> => jobResult(hold(() => validate(text)), terminated);
     return {
-      request: {instructions: prepared ? ANSWER_INSTRUCTIONS : clarificationBindings ? CLARIFICATION_INSTRUCTIONS : INSTRUCTIONS, input: cloneJson(input) as unknown as JsonObject, outputSchema: cloneJson(candidateSchema), signal: life.signal},
+      request: {instructions: prepared ? ANSWER_INSTRUCTIONS : INSTRUCTIONS, input: cloneJson(input) as unknown as JsonObject, outputSchema: cloneJson(candidateSchema), signal: life.signal},
       terminated, accept, hold,
       close: life.close,
       abort: life.abort,

@@ -1,4 +1,4 @@
-import {fail, violation} from '../contracts/errors.js';
+import {fail, isAnswerableIssueCode, violation} from '../contracts/errors.js';
 import type {BindingRef, BoundIntentIssue, BoundIntentResult, ClarificationDraft, ClarificationIssueDraft, ClarificationTarget, Owner, VerifiedBinding} from '../contracts/clarification.js';
 import type {FieldResult, IntentConstraint, IntentIssue, IntentReference, StructuredIntent} from '../contracts/public.js';
 import {equalJson} from '../internal/json.js';
@@ -6,6 +6,8 @@ import {escapeToken, resolve} from '../internal/pointer.js';
 import type {CheckedIssue} from '../model/candidate.js';
 
 type Selection = {issue: IntentIssue; questionOffset: number};
+type Question = NonNullable<IntentIssue['questions']>[number];
+type FrozenQuestion = {selected: Question; ids: ReadonlyMap<string, string>; duplicates: Set<Question>};
 type Objects = {
   nodes: ReadonlyMap<string, StructuredIntent>;
   constraint: (key: string) => IntentConstraint | undefined;
@@ -50,7 +52,6 @@ function locateTarget(
       const known = resolve(location.container === 'facts' ? result.turn.facts : requireOwner()[location.container], location.path);
       if (known.found || !['not_provided', 'invalid'].includes(top.status)) violation(path + '/target', 'SEMANTIC_INVARIANT');
       if (claim.code === 'FIELD_REQUIRED_MISSING' && top.status !== 'not_provided') violation(path + '/target', 'SEMANTIC_INVARIANT');
-      if (['FIELD_VALIDATION_UNDETERMINED', 'FIELD_DEPENDENCY_MISSING', 'FIELD_APPLICABILITY_UNKNOWN'].includes(claim.code)) violation(path + '/target', 'SEMANTIC_INVARIANT');
       return {target: {kind: 'field', location}, known};
     }
     case 'reference': {
@@ -89,16 +90,12 @@ export function attachClarifications(
   result: BoundIntentResult, draft: ClarificationDraft, selections: ReadonlyMap<string, Selection>, objects: Objects,
   fieldIssues: CheckedIssue[], bindings: readonly VerifiedBinding[],
 ): void {
-  const byBinding = new Map<string, VerifiedBinding>();
-  for (const binding of bindings) {
-    const key = bindingKey(binding.binding);
-    if (byBinding.has(key)) fail('INPUT_INVALID', 'input', '/clarificationBindings');
-    byBinding.set(key, binding);
-  }
+  const byBinding = new Map(bindings.map(binding => [bindingKey(binding.binding), binding]));
   const formal = new Set(fieldIssues.flatMap(issue => issue.answerableProof ? issue.modelKeys ?? [] : []));
   const reports = new Map(result.fieldResults.map(report => [fieldKey(report), report]));
   const issues = new Map(result.issues.map(issue => [issue.id, issue]));
-  const seen = new Map<string, unknown>();
+  const seen = new Map<string, {signature: unknown; issue: BoundIntentIssue}>();
+  const frozenQuestions = new Map<BoundIntentIssue, FrozenQuestion>();
   for (const [index, claim] of draft.issues.entries()) {
     const base = '/issues/' + index;
     const questions = new Map<string, number>();
@@ -109,7 +106,7 @@ export function attachClarifications(
     const proposed = claim.clarification;
     if (!proposed) continue;
     const path = base + '/clarification';
-    if (claim.category === 'context' || claim.code === 'CONTEXT_INCOMPLETE' || !claim.code.trim()) violation(path + '/target', 'SEMANTIC_INVARIANT');
+    if (claim.category === 'context' || !isAnswerableIssueCode(claim.code)) violation(path + '/target', 'SEMANTIC_INVARIANT');
     if (!claim.sources.some(ref => ref.root === 'input' || ref.root === 'context' || ref.root === 'baseline')) violation(base + '/sources', 'SOURCE_INVALID');
     if (proposed.target.kind === 'field' ? claim.fieldTarget === null || claim.category !== 'data' : claim.fieldTarget !== null || claim.category === 'data') violation(path + '/target', 'FIELD_OWNERSHIP');
 
@@ -119,9 +116,9 @@ export function attachClarifications(
     const {target, known} = locateTarget(claim, result, objects, reports, binding, base);
     if (binding && !equalJson(binding.target, target)) violation(path + '/binding', 'SEMANTIC_INVARIANT');
     const declaredKnown = binding?.knownValue;
-    if (declaredKnown && (!equalJson(declaredKnown.target, target) || known?.found && !equalJson(known.value, declaredKnown.value))) violation(path + '/binding', 'SEMANTIC_INVARIANT');
+    if (declaredKnown !== undefined && known?.found && !equalJson(known.value, declaredKnown)) violation(path + '/binding', 'SEMANTIC_INVARIANT');
     const missing = claim.category === 'missing' || claim.code === 'FIELD_REQUIRED_MISSING' || claim.code === 'INTENT_INFORMATION_MISSING';
-    if (missing && (known?.found || declaredKnown)) violation(path + (declaredKnown ? '/binding' : '/target'), 'SEMANTIC_INVARIANT');
+    if (missing && (known?.found || declaredKnown !== undefined)) violation(path + (declaredKnown !== undefined ? '/binding' : '/target'), 'SEMANTIC_INVARIANT');
 
     const localIndex = questions.get(proposed.questionKey) ?? violation(path + '/questionKey', 'REFERENCE_NOT_FOUND');
     const local = claim.questions[localIndex]!;
@@ -157,14 +154,33 @@ export function attachClarifications(
         options: selected.map(({id: _id, ...option}) => option)};
       const previous = seen.get(identity);
       if (previous !== undefined) {
-        if (!equalJson(previous, signature)) violation(path + '/target', 'SEMANTIC_INVARIANT');
+        if (!equalJson(previous.signature, signature)) violation(path + '/target', 'SEMANTIC_INVARIANT');
+        if (previous.issue === issue) frozenQuestions.get(issue)?.duplicates.add(projected);
         continue;
       }
-      seen.set(identity, signature);
+      seen.set(identity, {signature, issue});
     }
     if (issue.clarification) violation(path + '/target', 'SEMANTIC_INVARIANT');
     issue.clarification = target.kind === 'supplied'
       ? {target, basis, questionIndex, binding: binding!.binding}
       : {target, basis, questionIndex, ...(binding ? {binding: binding.binding} : {})};
+    if (form?.kind === 'choice') frozenQuestions.set(issue, {
+      selected: projected, ids: new Map(selected.map((option, i) => [option.id, form.options[i]!.id])), duplicates: new Set(),
+    });
+  }
+  for (const [issue, {selected, ids, duplicates}] of frozenQuestions) {
+    // Options stay scoped to their original question while equivalence is
+    // checked. Publish frozen IDs only for the selected canonical question.
+    const discarded = new Set([...duplicates].flatMap(q => q.optionIds ?? []));
+    issue.questions = issue.questions!.filter(q => !duplicates.has(q));
+    const stillUsed = new Set(issue.questions.flatMap(q => q.optionIds ?? []));
+    const candidates = issue.candidates!.filter(option => !discarded.has(option.id) || stillUsed.has(option.id));
+    for (const option of candidates) option.id = ids.get(option.id) ?? option.id;
+    for (const q of issue.questions) if (q.optionIds) q.optionIds = q.optionIds.map(id => ids.get(id) ?? id);
+    issue.candidates = candidates;
+    if (duplicates.size && issue.sourceRefs) {
+      issue.sourceRefs = [...new Map(issue.sourceRefs.map(ref => [JSON.stringify([ref.root, ref.pointer, ref.quote]), ref])).values()];
+    }
+    issue.clarification!.questionIndex = issue.questions.indexOf(selected);
   }
 }
